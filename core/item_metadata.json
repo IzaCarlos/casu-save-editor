@@ -1,0 +1,1092 @@
+{
+  "bandage": {
+    "type": "ItemInfo"
+  },
+  "rippeddressing": {
+    "type": "ItemInfo"
+  },
+  "bruisekit": {
+    "type": "ItemInfo"
+  },
+  "medicalsuture": {
+    "type": "ItemInfo"
+  },
+  "tourniquet": {
+    "type": "ItemInfo"
+  },
+  "adhesivebandage": {
+    "type": "ItemInfo"
+  },
+  "analgesicgauze": {
+    "type": "ItemInfo"
+  },
+  "alginate": {
+    "type": "ItemInfo"
+  },
+  "rag": {
+    "type": "ItemInfo"
+  },
+  "sterilizedbandage": {
+    "type": "ItemInfo"
+  },
+  "plasticbandage": {
+    "type": "ItemInfo"
+  },
+  "musharm": {
+    "type": "ItemInfo"
+  },
+  "paincream": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "reliefcream",
+    "defaultLiquidAmount": 100.0
+  },
+  "woundglue": {
+    "type": "LiquidItemInfo",
+    "capacity": 80.0,
+    "defaultLiquid": "woundglue",
+    "defaultLiquidAmount": 80.0
+  },
+  "boneweldingtool": {
+    "type": "ItemInfo"
+  },
+  "peglimb": {
+    "type": "ItemInfo"
+  },
+  "steelprosthesis": {
+    "type": "ItemInfo"
+  },
+  "peo": {
+    "type": "ItemInfo"
+  },
+  "morphine": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "morphine",
+    "defaultLiquidAmount": 100.0
+  },
+  "syringe": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0
+  },
+  "makeshiftlrd": {
+    "type": "LiquidItemInfo",
+    "capacity": 50.0,
+    "defaultLiquid": "lrdserum",
+    "defaultLiquidAmount": 50.0
+  },
+  "lrd": {
+    "type": "LiquidItemInfo",
+    "capacity": 75.0,
+    "defaultLiquid": "lrdserum",
+    "defaultLiquidAmount": 75.0
+  },
+  "opium": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "opium",
+    "defaultLiquidAmount": 100.0
+  },
+  "heroin": {
+    "type": "LiquidItemInfo",
+    "capacity": 150.0,
+    "defaultLiquid": "heroin",
+    "defaultLiquidAmount": 100.0
+  },
+  "naloxone": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "naloxone",
+    "defaultLiquidAmount": 100.0
+  },
+  "naltrexone": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "naltrexone",
+    "defaultLiquidAmount": 100.0
+  },
+  "sodiumnitroprusside": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "sodiumnitroprusside",
+    "defaultLiquidAmount": 100.0
+  },
+  "vasopressin": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "vasopressin",
+    "defaultLiquidAmount": 100.0
+  },
+  "amiodarone": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "amiodarone",
+    "defaultLiquidAmount": 100.0
+  },
+  "fentanyl": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "water",
+    "defaultLiquidAmount": 90.0
+  },
+  "ceftriaxone": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "ceftriaxone",
+    "defaultLiquidAmount": 100.0
+  },
+  "painkillers": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "painkillers",
+    "defaultLiquidAmount": 100.0
+  },
+  "keratinbooster": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "keratinbooster",
+    "defaultLiquidAmount": 100.0
+  },
+  "braingrow": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "braingrow",
+    "defaultLiquidAmount": 100.0
+  },
+  "neuralbooster": {
+    "type": "ItemInfo"
+  },
+  "autopump": {
+    "type": "ItemInfo",
+    "wearSlot": "outertorso"
+  },
+  "aed": {
+    "type": "ItemInfo"
+  },
+  "manualdefibrillator": {
+    "type": "ItemInfo"
+  },
+  "minifleshrebuilder": {
+    "type": "ItemInfo"
+  },
+  "antidepressants": {
+    "type": "LiquidItemInfo",
+    "capacity": 140.0,
+    "defaultLiquid": "antidepressants",
+    "defaultLiquidAmount": 140.0
+  },
+  "antibiotics": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "antibiotics",
+    "defaultLiquidAmount": 100.0
+  },
+  "mindwipe": {
+    "type": "LiquidItemInfo",
+    "capacity": 60.0,
+    "defaultLiquid": "mindwipe",
+    "defaultLiquidAmount": 30.0
+  },
+  "antiserum": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "antiserum",
+    "defaultLiquidAmount": 100.0
+  },
+  "antirad": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "antirad",
+    "defaultLiquidAmount": 100.0
+  },
+  "sleepingpills": {
+    "type": "LiquidItemInfo",
+    "capacity": 25.0,
+    "defaultLiquid": "sleepingpills",
+    "defaultLiquidAmount": 25.0
+  },
+  "rosepod": {
+    "type": "ItemInfo"
+  },
+  "roselight": {
+    "type": "ItemInfo"
+  },
+  "splint": {
+    "type": "ItemInfo"
+  },
+  "carcasssplint": {
+    "type": "ItemInfo"
+  },
+  "bloodcoagulant": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "procoagulant",
+    "defaultLiquidAmount": 100.0
+  },
+  "combatpen": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "highgradestimulant",
+    "defaultLiquidAmount": 60.0
+  },
+  "clottingmush": {
+    "type": "ItemInfo"
+  },
+  "chestdrain": {
+    "type": "ItemInfo"
+  },
+  "icepack": {
+    "type": "ItemInfo"
+  },
+  "spacedrain": {
+    "type": "ItemInfo"
+  },
+  "tweezers": {
+    "type": "ItemInfo"
+  },
+  "lockpickingkit": {
+    "type": "ItemInfo"
+  },
+  "streptokinase": {
+    "type": "LiquidItemInfo",
+    "capacity": 100.0,
+    "defaultLiquid": "streptokinase",
+    "defaultLiquidAmount": 100.0
+  },
+  "bloodbag": {
+    "type": "LiquidItemInfo",
+    "capacity": 750.0,
+    "defaultLiquid": "blood",
+    "defaultLiquidAmount": 750.0
+  },
+  "bloodsac": {
+    "type": "ItemInfo"
+  },
+  "venomgland": {
+    "type": "ItemInfo"
+  },
+  "bunchunk": {
+    "type": "ItemInfo"
+  },
+  "saline": {
+    "type": "LiquidItemInfo",
+    "capacity": 750.0,
+    "defaultLiquid": "saline",
+    "defaultLiquidAmount": 750.0
+  },
+  "ringersolution": {
+    "type": "LiquidItemInfo",
+    "capacity": 700.0,
+    "defaultLiquid": "ringersolution",
+    "defaultLiquidAmount": 700.0
+  },
+  "bloodbaghuman": {
+    "type": "LiquidItemInfo",
+    "capacity": 750.0,
+    "defaultLiquid": "redblood",
+    "defaultLiquidAmount": 750.0
+  },
+  "trashbag": {
+    "type": "ItemInfo"
+  },
+  "plasticbag": {
+    "type": "ItemInfo"
+  },
+  "foliagebag": {
+    "type": "ItemInfo"
+  },
+  "gravbag": {
+    "type": "ItemInfo"
+  },
+  "purse": {
+    "type": "ItemInfo"
+  },
+  "pouch": {
+    "type": "ItemInfo"
+  },
+  "brokenbag": {
+    "type": "ItemInfo"
+  },
+  "box": {
+    "type": "ItemInfo"
+  },
+  "toolbox": {
+    "type": "ItemInfo"
+  },
+  "medkit": {
+    "type": "ItemInfo"
+  },
+  "disinfectant": {
+    "type": "LiquidItemInfo",
+    "capacity": 200.0,
+    "defaultLiquid": "disinfectant",
+    "defaultLiquidAmount": 200.0
+  },
+  "spraybottle": {
+    "type": "LiquidItemInfo",
+    "capacity": 200.0
+  },
+  "scrapmetal": {
+    "type": "ItemInfo"
+  },
+  "cryogeniccore": {
+    "type": "ItemInfo"
+  },
+  "climbingrope": {
+    "type": "ItemInfo"
+  },
+  "scaffoldingpack": {
+    "type": "ItemInfo"
+  },
+  "filterstraw": {
+    "type": "ItemInfo"
+  },
+  "bloodcrystalshard": {
+    "type": "ItemInfo"
+  },
+  "soothingcrystalshard": {
+    "type": "ItemInfo"
+  },
+  "reliefcrystalshard": {
+    "type": "ItemInfo"
+  },
+  "turbulentcrystalshard": {
+    "type": "ItemInfo"
+  },
+  "oxygencrystalshard": {
+    "type": "ItemInfo"
+  },
+  "emissivecrystalshard": {
+    "type": "ItemInfo"
+  },
+  "digestioncrystalshard": {
+    "type": "ItemInfo"
+  },
+  "geofruit": {
+    "type": "ItemInfo"
+  },
+  "bread": {
+    "type": "ItemInfo"
+  },
+  "cake": {
+    "type": "ItemInfo"
+  },
+  "frigiantfruit": {
+    "type": "ItemInfo"
+  },
+  "popfruit": {
+    "type": "ItemInfo"
+  },
+  "spicevineleaf": {
+    "type": "ItemInfo"
+  },
+  "helluce": {
+    "type": "ItemInfo"
+  },
+  "bulbskin": {
+    "type": "ItemInfo"
+  },
+  "heatfernsponge": {
+    "type": "ItemInfo"
+  },
+  "stonefruitclosed": {
+    "type": "ItemInfo"
+  },
+  "stonefruitopen": {
+    "type": "ItemInfo"
+  },
+  "banana": {
+    "type": "ItemInfo"
+  },
+  "foliagemeal": {
+    "type": "ItemInfo"
+  },
+  "burger": {
+    "type": "ItemInfo"
+  },
+  "pancake": {
+    "type": "ItemInfo"
+  },
+  "pizzaslice": {
+    "type": "ItemInfo"
+  },
+  "bucketofchicken": {
+    "type": "ItemInfo"
+  },
+  "bucketofnochicken": {
+    "type": "ItemInfo"
+  },
+  "popcorn": {
+    "type": "ItemInfo"
+  },
+  "nopopcorn": {
+    "type": "ItemInfo"
+  },
+  "steak": {
+    "type": "ItemInfo"
+  },
+  "pemmican": {
+    "type": "ItemInfo"
+  },
+  "cookies": {
+    "type": "ItemInfo"
+  },
+  "chips": {
+    "type": "ItemInfo"
+  },
+  "cereal": {
+    "type": "ItemInfo"
+  },
+  "dogfood": {
+    "type": "ItemInfo"
+  },
+  "hardcandy": {
+    "type": "ItemInfo"
+  },
+  "fleshchunk": {
+    "type": "ItemInfo"
+  },
+  "candybar": {
+    "type": "ItemInfo"
+  },
+  "chocolatebar": {
+    "type": "ItemInfo"
+  },
+  "paprikash": {
+    "type": "ItemInfo"
+  },
+  "nondescriptcan": {
+    "type": "ItemInfo"
+  },
+  "waterbottle": {
+    "type": "LiquidItemInfo",
+    "capacity": 500.0,
+    "defaultLiquid": "water",
+    "defaultLiquidAmount": 500.0
+  },
+  "minibarrel": {
+    "type": "LiquidItemInfo",
+    "capacity": 10000.0
+  },
+  "milk": {
+    "type": "LiquidItemInfo",
+    "capacity": 1000.0,
+    "defaultLiquid": "milk",
+    "defaultLiquidAmount": 1000.0
+  },
+  "bowlofcereal": {
+    "type": "LiquidItemInfo",
+    "capacity": 500.0,
+    "defaultLiquid": "cereal",
+    "defaultLiquidAmount": 500.0
+  },
+  "chocolatemilk": {
+    "type": "LiquidItemInfo",
+    "capacity": 1000.0,
+    "defaultLiquid": "chocolatemilk",
+    "defaultLiquidAmount": 1000.0
+  },
+  "ketchup": {
+    "type": "LiquidItemInfo",
+    "capacity": 300.0,
+    "defaultLiquid": "ketchup",
+    "defaultLiquidAmount": 300.0
+  },
+  "waterjug": {
+    "type": "LiquidItemInfo",
+    "capacity": 3000.0,
+    "defaultLiquid": "water",
+    "defaultLiquidAmount": 3000.0
+  },
+  "bleach": {
+    "type": "LiquidItemInfo",
+    "capacity": 1500.0,
+    "defaultLiquid": "bleach",
+    "defaultLiquidAmount": 1500.0
+  },
+  "energydrink": {
+    "type": "LiquidItemInfo",
+    "capacity": 250.0,
+    "defaultLiquid": "energydrink",
+    "defaultLiquidAmount": 250.0
+  },
+  "coffee": {
+    "type": "LiquidItemInfo",
+    "capacity": 250.0,
+    "defaultLiquid": "coffee",
+    "defaultLiquidAmount": 250.0
+  },
+  "soup": {
+    "type": "LiquidItemInfo",
+    "capacity": 300.0,
+    "defaultLiquid": "soup",
+    "defaultLiquidAmount": 300.0
+  },
+  "sodabottle": {
+    "type": "LiquidItemInfo",
+    "capacity": 1000.0,
+    "defaultLiquid": "soda",
+    "defaultLiquidAmount": 1000.0
+  },
+  "applejuice": {
+    "type": "LiquidItemInfo",
+    "capacity": 800.0,
+    "defaultLiquid": "applejuice",
+    "defaultLiquidAmount": 800.0
+  },
+  "lemonade": {
+    "type": "LiquidItemInfo",
+    "capacity": 750.0,
+    "defaultLiquid": "lemonade",
+    "defaultLiquidAmount": 750.0
+  },
+  "icetea": {
+    "type": "LiquidItemInfo",
+    "capacity": 500.0,
+    "defaultLiquid": "icetea",
+    "defaultLiquidAmount": 500.0
+  },
+  "sodacan": {
+    "type": "LiquidItemInfo",
+    "capacity": 250.0,
+    "defaultLiquid": "soda",
+    "defaultLiquidAmount": 250.0
+  },
+  "alcohol": {
+    "type": "LiquidItemInfo",
+    "capacity": 400.0,
+    "defaultLiquid": "alcohol",
+    "defaultLiquidAmount": 400.0
+  },
+  "foliage": {
+    "type": "ItemInfo"
+  },
+  "redfoliage": {
+    "type": "ItemInfo"
+  },
+  "rope": {
+    "type": "ItemInfo"
+  },
+  "exposedcore": {
+    "type": "ItemInfo"
+  },
+  "flammablepowder": {
+    "type": "ItemInfo"
+  },
+  "browncap": {
+    "type": "ItemInfo"
+  },
+  "funguschunk": {
+    "type": "ItemInfo"
+  },
+  "dryfoliage": {
+    "type": "ItemInfo"
+  },
+  "glowplantfruit": {
+    "type": "ItemInfo"
+  },
+  "antisepticmush": {
+    "type": "ItemInfo"
+  },
+  "flashlight": {
+    "type": "ItemInfo"
+  },
+  "emergencylight": {
+    "type": "ItemInfo"
+  },
+  "pistol": {
+    "type": "ItemInfo"
+  },
+  "smallmagazine": {
+    "type": "ItemInfo"
+  },
+  "boxof12gauge": {
+    "type": "ItemInfo"
+  },
+  "magazinebase": {
+    "type": "ItemInfo"
+  },
+  "9mmround": {
+    "type": "ItemInfo"
+  },
+  "rifle": {
+    "type": "ItemInfo"
+  },
+  "makeshiftrifle": {
+    "type": "ItemInfo"
+  },
+  "12gauge": {
+    "type": "ItemInfo"
+  },
+  "shotgun": {
+    "type": "ItemInfo"
+  },
+  "riflemagazine": {
+    "type": "ItemInfo"
+  },
+  "556round": {
+    "type": "ItemInfo"
+  },
+  "casing": {
+    "type": "ItemInfo"
+  },
+  "plushie": {
+    "type": "ItemInfo"
+  },
+  "smallbattery": {
+    "type": "BatteryInfo"
+  },
+  "mediumbattery": {
+    "type": "BatteryInfo"
+  },
+  "largebattery": {
+    "type": "BatteryInfo"
+  },
+  "blueprint": {
+    "type": "ItemInfo"
+  },
+  "lantern": {
+    "type": "ItemInfo"
+  },
+  "lightbulb": {
+    "type": "ItemInfo"
+  },
+  "nutrientbar": {
+    "type": "ItemInfo"
+  },
+  "primitivediggingtool": {
+    "type": "ItemInfo"
+  },
+  "makeshiftdiggingtool": {
+    "type": "ItemInfo"
+  },
+  "shovel": {
+    "type": "ItemInfo"
+  },
+  "woodshovel": {
+    "type": "ItemInfo"
+  },
+  "pitchfork": {
+    "type": "ItemInfo"
+  },
+  "woodpitchfork": {
+    "type": "ItemInfo"
+  },
+  "minilaserdrill": {
+    "type": "ItemInfo"
+  },
+  "plasmacutter": {
+    "type": "ItemInfo"
+  },
+  "heavydrill": {
+    "type": "ItemInfo"
+  },
+  "pickaxe": {
+    "type": "ItemInfo"
+  },
+  "titaniumpickaxe": {
+    "type": "ItemInfo"
+  },
+  "sledgehammer": {
+    "type": "ItemInfo"
+  },
+  "wrench": {
+    "type": "ItemInfo"
+  },
+  "makeshiftwrench": {
+    "type": "ItemInfo"
+  },
+  "woodpickaxe": {
+    "type": "ItemInfo"
+  },
+  "wooddiggingtool": {
+    "type": "ItemInfo"
+  },
+  "machete": {
+    "type": "ItemInfo"
+  },
+  "titaniummachete": {
+    "type": "ItemInfo"
+  },
+  "crudecleaver": {
+    "type": "ItemInfo"
+  },
+  "sickle": {
+    "type": "ItemInfo"
+  },
+  "woodsickle": {
+    "type": "ItemInfo"
+  },
+  "rake": {
+    "type": "ItemInfo"
+  },
+  "claws": {
+    "type": "ItemInfo"
+  },
+  "trowel": {
+    "type": "ItemInfo"
+  },
+  "titaniummultitool": {
+    "type": "ItemInfo"
+  },
+  "woodtrowel": {
+    "type": "ItemInfo"
+  },
+  "experimentflesh": {
+    "type": "ItemInfo"
+  },
+  "animalflesh": {
+    "type": "ItemInfo"
+  },
+  "internalorgans": {
+    "type": "ItemInfo"
+  },
+  "blobflesh": {
+    "type": "ItemInfo"
+  },
+  "cactusflesh": {
+    "type": "ItemInfo"
+  },
+  "watch": {
+    "type": "ItemInfo"
+  },
+  "terrainscanner": {
+    "type": "ItemInfo"
+  },
+  "nanotechscanner": {
+    "type": "ItemInfo"
+  },
+  "geigercounter": {
+    "type": "ItemInfo"
+  },
+  "handcrank": {
+    "type": "ItemInfo"
+  },
+  "sleepingbag": {
+    "type": "ItemInfo"
+  },
+  "liquidcentrifuge": {
+    "type": "LiquidItemInfo",
+    "capacity": 1000.0
+  },
+  "epda": {
+    "type": "ItemInfo"
+  },
+  "rangefinder": {
+    "type": "ItemInfo"
+  },
+  "carcass": {
+    "type": "ItemInfo"
+  },
+  "circuitboard": {
+    "type": "ItemInfo"
+  },
+  "largecarcass": {
+    "type": "ItemInfo"
+  },
+  "mp3player": {
+    "type": "ItemInfo"
+  },
+  "mushpear": {
+    "type": "ItemInfo"
+  },
+  "mushtail": {
+    "type": "ItemInfo"
+  },
+  "aquapple": {
+    "type": "ItemInfo"
+  },
+  "droppings": {
+    "type": "ItemInfo"
+  },
+  "smallpack": {
+    "type": "ItemInfo",
+    "wearSlot": "back"
+  },
+  "duffelbag": {
+    "type": "ItemInfo",
+    "wearSlot": "back"
+  },
+  "slingbag": {
+    "type": "ItemInfo",
+    "wearSlot": "back"
+  },
+  "bigpack": {
+    "type": "ItemInfo",
+    "wearSlot": "back"
+  },
+  "legpouch": {
+    "type": "ItemInfo",
+    "wearSlot": "thigh"
+  },
+  "liquidpouch": {
+    "type": "LiquidItemInfo",
+    "wearSlot": "torsofront",
+    "capacity": 1000.0
+  },
+  "materialpouch": {
+    "type": "ItemInfo",
+    "wearSlot": "thighback"
+  },
+  "bikehelmet": {
+    "type": "ItemInfo",
+    "wearSlot": "hat"
+  },
+  "riothelmet": {
+    "type": "ItemInfo",
+    "wearSlot": "hat"
+  },
+  "makeshifthelmet": {
+    "type": "ItemInfo",
+    "wearSlot": "hat"
+  },
+  "headlamp": {
+    "type": "ItemInfo",
+    "wearSlot": "hat"
+  },
+  "makeshiftheadlamp": {
+    "type": "ItemInfo",
+    "wearSlot": "hat"
+  },
+  "dustmask": {
+    "type": "ItemInfo",
+    "wearSlot": "mouth"
+  },
+  "safetyglasses": {
+    "type": "ItemInfo",
+    "wearSlot": "eyes"
+  },
+  "autozoomgoggles": {
+    "type": "ItemInfo",
+    "wearSlot": "eyes"
+  },
+  "blindfold": {
+    "type": "ItemInfo",
+    "wearSlot": "blindfold"
+  },
+  "balaclava": {
+    "type": "ItemInfo",
+    "wearSlot": "balaclava"
+  },
+  "earmuffs": {
+    "type": "ItemInfo",
+    "wearSlot": "hat"
+  },
+  "holidayhat": {
+    "type": "ItemInfo",
+    "wearSlot": "hat"
+  },
+  "scarf": {
+    "type": "ItemInfo",
+    "wearSlot": "neck"
+  },
+  "mercscarf": {
+    "type": "ItemInfo",
+    "wearSlot": "neck"
+  },
+  "regenerationchip": {
+    "type": "ItemInfo"
+  },
+  "capacitorchip": {
+    "type": "ItemInfo"
+  },
+  "swapchip": {
+    "type": "ItemInfo"
+  },
+  "rejuvenationchip": {
+    "type": "ItemInfo"
+  },
+  "aichip": {
+    "type": "ItemInfo"
+  },
+  "kineticchip": {
+    "type": "ItemInfo"
+  },
+  "latexgloves": {
+    "type": "ItemInfo",
+    "wearSlot": "hands"
+  },
+  "tacticalgloves": {
+    "type": "ItemInfo",
+    "wearSlot": "hands"
+  },
+  "armwarmers": {
+    "type": "ItemInfo",
+    "wearSlot": "arms"
+  },
+  "limbwraps": {
+    "type": "ItemInfo",
+    "wearSlot": "wraps"
+  },
+  "tornshirt": {
+    "type": "ItemInfo",
+    "wearSlot": "torso"
+  },
+  "scubadivinggear": {
+    "type": "ItemInfo",
+    "wearSlot": "back"
+  },
+  "sneakers": {
+    "type": "ItemInfo",
+    "wearSlot": "feet"
+  },
+  "tacticalboots": {
+    "type": "ItemInfo",
+    "wearSlot": "feet"
+  },
+  "woodsandals": {
+    "type": "ItemInfo",
+    "wearSlot": "feet"
+  },
+  "hoodie": {
+    "type": "ItemInfo",
+    "wearSlot": "outertorso"
+  },
+  "striderpelt": {
+    "type": "ItemInfo",
+    "wearSlot": "outertorso"
+  },
+  "climbingclaws": {
+    "type": "ItemInfo",
+    "wearSlot": "hands"
+  },
+  "jetpack": {
+    "type": "ItemInfo",
+    "wearSlot": "back"
+  },
+  "fannypack": {
+    "type": "ItemInfo",
+    "wearSlot": "torsofront"
+  },
+  "bandolier": {
+    "type": "ItemInfo",
+    "wearSlot": "bandolier"
+  },
+  "bellyarmor": {
+    "type": "ItemInfo",
+    "wearSlot": "torsofront"
+  },
+  "kneepads": {
+    "type": "ItemInfo",
+    "wearSlot": "knees"
+  },
+  "carapace": {
+    "type": "ItemInfo",
+    "wearSlot": "outertorso"
+  },
+  "belt": {
+    "type": "ItemInfo",
+    "wearSlot": "belt"
+  },
+  "traumarig": {
+    "type": "ItemInfo",
+    "wearSlot": "torsofront"
+  },
+  "dynamite": {
+    "type": "ItemInfo"
+  },
+  "present": {
+    "type": "ItemInfo"
+  },
+  "grapplinghook": {
+    "type": "ItemInfo"
+  },
+  "craftingbottle": {
+    "type": "LiquidItemInfo",
+    "capacity": 1000.0
+  },
+  "canteen": {
+    "type": "LiquidItemInfo",
+    "capacity": 300.0
+  },
+  "scrapcube": {
+    "type": "ItemInfo"
+  },
+  "scrappanel": {
+    "type": "ItemInfo"
+  },
+  "scraptube": {
+    "type": "ItemInfo"
+  },
+  "woodscraps": {
+    "type": "ItemInfo"
+  },
+  "woodcube": {
+    "type": "ItemInfo"
+  },
+  "woodpanel": {
+    "type": "ItemInfo"
+  },
+  "stick": {
+    "type": "ItemInfo"
+  },
+  "charcoal": {
+    "type": "ItemInfo"
+  },
+  "canvas": {
+    "type": "ItemInfo"
+  },
+  "nails": {
+    "type": "ItemInfo"
+  },
+  "string": {
+    "type": "ItemInfo"
+  },
+  "ilmenitechunk": {
+    "type": "ItemInfo"
+  },
+  "titaniumslab": {
+    "type": "ItemInfo"
+  },
+  "titaniumsheet": {
+    "type": "ItemInfo"
+  },
+  "titaniumrod": {
+    "type": "ItemInfo"
+  },
+  "rawcopper": {
+    "type": "ItemInfo"
+  },
+  "processedcopper": {
+    "type": "ItemInfo"
+  },
+  "plasticchunk": {
+    "type": "ItemInfo"
+  },
+  "bundleofwires": {
+    "type": "ItemInfo"
+  },
+  "lcdscreen": {
+    "type": "ItemInfo"
+  },
+  "autoinjector": {
+    "type": "ItemInfo"
+  },
+  "flexiglass": {
+    "type": "ItemInfo"
+  },
+  "drillrepairkit": {
+    "type": "ItemInfo"
+  },
+  "firestarter": {
+    "type": "ItemInfo"
+  },
+  "lighter": {
+    "type": "ItemInfo"
+  },
+  "ryebulb": {
+    "type": "ItemInfo"
+  },
+  "ryeflour": {
+    "type": "ItemInfo"
+  },
+  "campfire": {
+    "type": "ItemInfo"
+  },
+  "torch": {
+    "type": "ItemInfo"
+  },
+  "flimsyknife": {
+    "type": "ItemInfo"
+  }
+}

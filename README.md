@@ -38,12 +38,17 @@ with open("save.sv", "wb") as f:
 - **Unmark Cheated**: Toggles `cheatedSave = False` to re-enable Steam achievements and remove the cheated warning.
 - **Full Heal**: Instantly restores Blood Volume, Oxygen, Consciousness, Hunger, Thirst, Stamina, Energy, and cures shock/infections.
 - **Limb Repair**: Heals skin and muscle, sets fractures and dislocations, stops bleeding, and removes shrapnel across all 15 limbs.
-- **Inventory Editor**:
-  - Filter/search inventory.
-  - Autocomplete dropdown with all 301 game items extracted from game assets.
-  - Set condition, slot, wear slot, label.
-  - "Repair All Items (100%)" button.
-  - Add, duplicate, and delete items (automatically keeping `itemComponents` synced).
+- **Storage Container Tracking**:
+  - Automatically traces which items are inside which container (e.g. `Inside bigpack (back)`, `Inside gravbag (Slot 3)`, `Inside belt (belt)`).
+  - Visual hierarchy indicators (`↳ Inside bigpack (back)`) and Container filter dropdown to view contents of specific containers.
+- **Liquid Container Support (LRD, Syringes, Bottles, Bloodbags)**:
+  - Detects liquid containers (`lrd`, `makeshiftlrd`, `waterbottle`, `streptokinase`, `bloodbag`, etc.).
+  - Shows liquid type, amount, and capacity (e.g. `lrdserum (75.0 / 75 ml)`) instead of misleading condition percentages.
+  - Allows selecting from all 75 game liquids, adjusting liquid amounts, and one-click Refill/Empty buttons.
+  - "Repair & Refill All" also refills all liquid containers.
+- **Smart Autofill**:
+  - Spawning or moving items automatically autofills native wear slots (e.g. `bigpack` -> `back`), default liquid types, and full capacities.
+  - Choosing a container destination automatically assigns the correct slot and wear slot.
 - **Raw JSON Editor**:
   - Direct formatted text view for editing *any* field in the save file.
   - Search / Find Next.

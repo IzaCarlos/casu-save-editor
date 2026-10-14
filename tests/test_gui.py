@@ -36,3 +36,46 @@ def test_main_window_load_and_heal(qapp, sample_save_data):
         win.tabs.setCurrentIndex(3)  # Raw JSON
         win.tabs.setCurrentIndex(0)  # Back to Overview
         assert win.data["body"]["bloodOxygen"] == 100.0
+
+
+def test_items_tab_hierarchy_and_liquids(qapp):
+    data = {
+        "items": [
+            {"id": "bigpack", "condition": 1.0, "slot": -1, "wearSlot": "back"},
+            {"id": "lrd", "condition": 0.0, "slot": -1, "wearSlot": "back"},
+            {"id": "splint", "condition": 0.5, "slot": 0, "wearSlot": None},
+        ],
+        "itemComponents": [
+            {},
+            {"WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null": {"stack": []}},
+            {},
+        ],
+        "limbs": [],
+        "body": {},
+    }
+
+    win = MainWindow()
+    win.data = data
+    win.current_path = "test.sv"
+    win.tab_items.load_data(data)
+
+    # Bigpack and LRD should be loaded
+    assert win.tab_items.table.rowCount() == 3
+
+    # Row 1 is LRD inside bigpack
+    item_loc = win.tab_items.table.item(1, 2).text()
+    assert "Inside bigpack (back)" in item_loc
+
+    # LRD status should show Liquid: EMPTY
+    item_stat = win.tab_items.table.item(1, 3).text()
+    assert "Liquid: EMPTY" in item_stat
+
+    # Select LRD row
+    win.tab_items.table.setCurrentCell(1, 1)
+    win.tab_items._on_table_selection_changed()
+    assert not win.tab_items.frame_ins_liquid.isHidden()
+
+    # Click refill
+    win.tab_items._on_ins_refill()
+    new_stat = win.tab_items.table.item(1, 3).text()
+    assert "Liquid: lrdserum (75.0 / 75 ml)" in new_stat

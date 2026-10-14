@@ -1,3 +1,13 @@
+from core.item_meta import (
+    is_liquid_container,
+    refill_liquid,
+    set_liquid_state,
+    get_item_meta,
+    WATER_COMP_KEY,
+    BATTERY_COMP_KEY,
+)
+
+
 def unmark_cheated(data: dict) -> None:
     data["cheatedSave"] = False
 
@@ -78,11 +88,27 @@ def full_heal_everything(data: dict) -> None:
 
 
 def repair_all_items(data: dict) -> None:
-    for item in data.get("items", []):
+    items = data.get("items", [])
+    comps = data.get("itemComponents", [])
+    for i, item in enumerate(items):
         item["condition"] = 1.0
+        comp = comps[i] if i < len(comps) else {}
+        if is_liquid_container(item.get("id", ""), comp):
+            refill_liquid(item, comp)
 
 
-def add_item(data: dict, item_id: str, condition: float = 1.0, slot: int = 0, wear_slot: str | None = None, label: str = "", swatch: int = 0) -> dict:
+def add_item(
+    data: dict,
+    item_id: str,
+    condition: float = 1.0,
+    slot: int = 0,
+    wear_slot: str | None = None,
+    label: str = "",
+    swatch: int = 0,
+    liquid_id: str | None = None,
+    liquid_amount: float | None = None,
+) -> dict:
+    meta = get_item_meta(item_id)
     new_item = {
         "id": item_id,
         "condition": float(condition),
@@ -92,8 +118,21 @@ def add_item(data: dict, item_id: str, condition: float = 1.0, slot: int = 0, we
         "label": label,
         "swatch": swatch,
     }
+
+    comp = {}
+    if is_liquid_container(item_id):
+        liq = liquid_id or meta.get("defaultLiquid", "water")
+        amt = liquid_amount if liquid_amount is not None else meta.get("capacity", 100.0)
+        set_liquid_state(new_item, comp, liq, amt)
+    elif meta.get("type") == "BatteryInfo":
+        comp[BATTERY_COMP_KEY] = {
+            "maxCharge": 100.0,
+            "batteryType": item_id,
+            "batteryWasFavourited": False,
+        }
+
     data.setdefault("items", []).append(new_item)
-    data.setdefault("itemComponents", []).append({})
+    data.setdefault("itemComponents", []).append(comp)
     return new_item
 
 
