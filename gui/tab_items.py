@@ -16,6 +16,9 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QFrame,
     QCheckBox,
+    QMessageBox,
+    QDialog,
+    QDialogButtonBox,
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
@@ -24,6 +27,8 @@ from core.item_db import ITEM_IDS
 from core.item_meta import (
     LIQUID_IDS,
     analyze_item_hierarchy,
+    get_container_children,
+    get_orphaned_indices,
     get_available_destinations,
     get_liquid_state,
     set_liquid_state,
@@ -61,6 +66,22 @@ class ItemsTab(QWidget):
         self.txt_filter.textChanged.connect(self._apply_filter)
         top_bar.addWidget(self.txt_filter, 2)
 
+        # Quick fix orphans button
+        self.btn_fix_orphans = QPushButton("⚠️ Fix Orphaned Items")
+        self.btn_fix_orphans.setStyleSheet("""
+            QPushButton {
+                background-color: #ff5555;
+                color: #ffffff;
+                font-weight: bold;
+                border: 1px solid #ff6e6e;
+                padding: 4px 8px;
+            }
+            QPushButton:hover { background-color: #ff6e6e; }
+        """)
+        self.btn_fix_orphans.setVisible(False)
+        self.btn_fix_orphans.clicked.connect(self._on_fix_orphans)
+        top_bar.addWidget(self.btn_fix_orphans)
+
         self.btn_repair_all = QPushButton("Repair & Refill All (100%)")
         self.btn_repair_all.clicked.connect(self._on_repair_all)
         top_bar.addWidget(self.btn_repair_all)
@@ -70,6 +91,7 @@ class ItemsTab(QWidget):
         top_bar.addWidget(self.btn_dup)
 
         self.btn_del = QPushButton("Delete")
+        self.btn_del.setStyleSheet("background-color: #c62828; color: white;")
         self.btn_del.clicked.connect(self._on_delete)
         top_bar.addWidget(self.btn_del)
 
@@ -112,6 +134,12 @@ class ItemsTab(QWidget):
         self.combo_ins_dest.currentIndexChanged.connect(self._on_ins_dest_changed)
         ins_row1.addWidget(self.combo_ins_dest, 2)
         inspect_layout.addLayout(ins_row1)
+
+        # Warning label for orphans
+        self.lbl_ins_orphan_warn = QLabel("")
+        self.lbl_ins_orphan_warn.setStyleSheet("color: #ff5555; font-weight: bold;")
+        self.lbl_ins_orphan_warn.setVisible(False)
+        inspect_layout.addWidget(self.lbl_ins_orphan_warn)
 
         # Liquid Controls in Inspector
         self.frame_ins_liquid = QFrame()
@@ -251,13 +279,17 @@ class ItemsTab(QWidget):
             hierarchy = analyze_item_hierarchy(self.data.get("items", []))
             seen = set()
             for h in hierarchy:
-                if h["is_container"]:
+                if h["is_container"] and not h["is_orphan"]:
                     name = h["item_id"]
                     loc = h["location_label"]
                     opt = f"Inside {name} ({loc})"
                     if opt not in seen:
                         seen.add(opt)
                         self.combo_filter_container.addItem(opt)
+
+            # Option to filter orphans if any exist
+            if any(h["is_orphan"] for h in hierarchy):
+                self.combo_filter_container.addItem("⚠️ Orphaned Items (Missing Container)")
 
         idx = self.combo_filter_container.findText(curr)
         self.combo_filter_container.setCurrentIndex(max(0, idx))
@@ -269,7 +301,6 @@ class ItemsTab(QWidget):
         destinations = get_available_destinations(self.data.get("items", []))
         self.dest_list = destinations
 
-        # populate combo_add_dest and combo_ins_dest
         for combo in (self.combo_add_dest, self.combo_ins_dest):
             combo.blockSignals(True)
             curr = combo.currentText()
@@ -290,6 +321,13 @@ class ItemsTab(QWidget):
         comps = self.data.get("itemComponents", [])
         hierarchy = analyze_item_hierarchy(items)
 
+        orphans = [h for h in hierarchy if h["is_orphan"]]
+        if orphans:
+            self.btn_fix_orphans.setText(f"⚠️ Fix {len(orphans)} Orphaned Item(s)")
+            self.btn_fix_orphans.setVisible(True)
+        else:
+            self.btn_fix_orphans.setVisible(False)
+
         self.table.setRowCount(len(items))
 
         filter_text = self.txt_filter.text().strip().lower()
@@ -303,8 +341,9 @@ class ItemsTab(QWidget):
             label = str(item.get("label", ""))
             loc_label = h_info.get("location_label", "")
             depth = h_info.get("depth", 0)
+            is_orphan = h_info.get("is_orphan", False)
 
-            # check liquid state
+            # Liquid / Condition status
             liq_state = get_liquid_state(item, comp)
             if liq_state["is_liquid"]:
                 if liq_state["is_empty"]:
@@ -315,7 +354,7 @@ class ItemsTab(QWidget):
                 cond_pct = float(item.get("condition", 1.0)) * 100.0
                 status_text = f"{cond_pct:.1f}%"
 
-            # Filter logic
+            # Filter matching
             matches_text = not filter_text or (
                 filter_text in item_id.lower()
                 or filter_text in label.lower()
@@ -325,13 +364,14 @@ class ItemsTab(QWidget):
 
             matches_container = True
             if container_filter == "Held in Hands / Belt (Slots 0..)":
-                matches_container = (item.get("slot", -1) >= 0 and depth == 0)
+                matches_container = (item.get("slot", -1) >= 0 and depth == 0 and not is_orphan)
             elif container_filter == "Worn Gear (Root)":
-                matches_container = (item.get("slot", -1) < 0 and depth == 0)
+                matches_container = (item.get("slot", -1) < 0 and depth == 0 and not is_orphan)
+            elif container_filter == "⚠️ Orphaned Items (Missing Container)":
+                matches_container = is_orphan
             elif container_filter.startswith("Inside "):
-                # extract target container string
                 target = container_filter[7:].split(" (")[0].strip()
-                matches_container = (h_info.get("parent_name") == target)
+                matches_container = (h_info.get("parent_name") == target and not is_orphan)
 
             self.table.setRowHidden(row, not (matches_text and matches_container))
 
@@ -342,29 +382,32 @@ class ItemsTab(QWidget):
 
             # Col 1: Item ID
             it_id = QTableWidgetItem(item_id)
-            if h_info.get("is_container"):
-                it_id.setForeground(QBrush(QColor("#ff79c6")))  # pink for containers
+            if is_orphan:
+                it_id.setForeground(QBrush(QColor("#ff5555")))
+            elif h_info.get("is_container"):
+                it_id.setForeground(QBrush(QColor("#ff79c6")))
             self.table.setItem(row, 1, it_id)
 
             # Col 2: Location / Container
-            if depth > 0:
-                loc_display = f"   ↳ {loc_label}"
-                loc_item = QTableWidgetItem(loc_display)
-                loc_item.setForeground(QBrush(QColor("#8be9fd")))  # cyan for contained items
+            if is_orphan:
+                loc_item = QTableWidgetItem(loc_label)
+                loc_item.setForeground(QBrush(QColor("#ffb86c")))  # warning orange
+            elif depth > 0:
+                loc_item = QTableWidgetItem(f"   ↳ {loc_label}")
+                loc_item.setForeground(QBrush(QColor("#8be9fd")))  # cyan
             else:
-                loc_display = f"■ {loc_label}"
-                loc_item = QTableWidgetItem(loc_display)
-                loc_item.setForeground(QBrush(QColor("#f1fa8c")))  # yellow for root items
+                loc_item = QTableWidgetItem(f"■ {loc_label}")
+                loc_item.setForeground(QBrush(QColor("#f1fa8c")))  # yellow
             loc_item.setFlags(loc_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 2, loc_item)
 
-            # Col 3: Status / Liquid contents
+            # Col 3: Status / Contents
             stat_item = QTableWidgetItem(status_text)
             if liq_state["is_liquid"]:
                 if liq_state["is_empty"]:
-                    stat_item.setForeground(QBrush(QColor("#ff5555")))  # red for empty liquid
+                    stat_item.setForeground(QBrush(QColor("#ff5555")))
                 else:
-                    stat_item.setForeground(QBrush(QColor("#50fa7b")))  # green for filled liquid
+                    stat_item.setForeground(QBrush(QColor("#50fa7b")))
             self.table.setItem(row, 3, stat_item)
 
             # Col 4: Slot
@@ -395,6 +438,7 @@ class ItemsTab(QWidget):
         comps = self.data.get("itemComponents", [])
         if not (0 <= row < len(items)):
             self.lbl_ins_item.setText("- None -")
+            self.lbl_ins_orphan_warn.setVisible(False)
             return
 
         item = items[row]
@@ -404,11 +448,17 @@ class ItemsTab(QWidget):
         self._is_updating = True
         self.lbl_ins_item.setText(f"[{row}] {item_id}")
 
-        # update inspector destination
         hierarchy = analyze_item_hierarchy(items)
         if row < len(hierarchy):
             h_info = hierarchy[row]
-            # match destination
+            if h_info.get("is_orphan"):
+                self.lbl_ins_orphan_warn.setText(
+                    f"⚠️ Warning: Parent container is missing! Select a new Location above to restore this item."
+                )
+                self.lbl_ins_orphan_warn.setVisible(True)
+            else:
+                self.lbl_ins_orphan_warn.setVisible(False)
+
             target_slot = h_info["slot"]
             target_wear = h_info["wearSlot"]
             for idx, d in enumerate(getattr(self, "dest_list", [])):
@@ -528,7 +578,6 @@ class ItemsTab(QWidget):
         meta = get_item_meta(item_id)
         is_liq = is_liquid_container(item_id)
 
-        # Autofill Destination: if wearable, pick its native wearSlot
         if "wearSlot" in meta:
             target_wear = meta["wearSlot"]
             for idx, d in enumerate(getattr(self, "dest_list", [])):
@@ -632,15 +681,131 @@ class ItemsTab(QWidget):
             self._update_destination_options()
             self.populate_table()
 
+    # Smart Container Delete Dialog
     def _on_delete(self):
         if not self.data:
             return
         row = self.table.currentRow()
-        if row >= 0:
+        items = self.data.get("items", [])
+        if not (0 <= row < len(items)):
+            return
+
+        item = items[row]
+        item_id = item.get("id", "")
+
+        children_indices = get_container_children(items, row)
+
+        if children_indices:
+            # Container has items inside it!
+            child_names = [items[c].get("id", "") for c in children_indices]
+            items_str = "\n".join(f"  • {name}" for name in child_names[:8])
+            if len(child_names) > 8:
+                items_str += f"\n  ...and {len(child_names) - 8} more"
+
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Warning)
+            msg.setWindowTitle("Delete Storage Container")
+            msg.setText(
+                f"'{item_id}' contains {len(children_indices)} item(s):\n{items_str}\n\n"
+                f"What would you like to do with its contents?"
+            )
+
+            btn_del_all = msg.addButton("Delete Container & Contents", QMessageBox.ButtonRole.DestructiveRole)
+            btn_move = msg.addButton("Move Contents to Slot 0", QMessageBox.ButtonRole.ActionRole)
+            btn_cancel = msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+
+            msg.exec()
+            clicked = msg.clickedButton()
+
+            if clicked == btn_cancel:
+                return
+
+            if clicked == btn_move:
+                # Move children to hand slot 0
+                for c in children_indices:
+                    items[c]["slot"] = 0
+                    items[c]["wearSlot"] = None
+                # Then delete only the container
+                remove_item(self.data, row)
+            elif clicked == btn_del_all:
+                # Delete container and all children (in descending order to preserve indices)
+                all_to_del = sorted([row] + children_indices, reverse=True)
+                for idx in all_to_del:
+                    remove_item(self.data, idx)
+        else:
+            # Single item delete
             remove_item(self.data, row)
+
+        self._update_container_filter_options()
+        self._update_destination_options()
+        self.populate_table()
+        self._on_table_selection_changed()
+
+    # Fix Orphaned Items Dialog
+    def _on_fix_orphans(self):
+        if not self.data:
+            return
+
+        items = self.data.get("items", [])
+        orphan_indices = get_orphaned_indices(items)
+        if not orphan_indices:
+            QMessageBox.information(self, "No Orphans", "No orphaned items found!")
+            return
+
+        orphan_names = [f"[{i}] {items[i].get('id')} ({items[i].get('wearSlot') or items[i].get('slot')})" for i in orphan_indices]
+        names_str = "\n".join(f"  • {n}" for n in orphan_names[:8])
+        if len(orphan_names) > 8:
+            names_str += f"\n  ...and {len(orphan_names) - 8} more"
+
+        # Dialog to choose destination
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Fix Orphaned Items")
+        layout = QVBoxLayout(dialog)
+
+        layout.addWidget(QLabel(f"The following {len(orphan_indices)} item(s) have missing parent containers:\n{names_str}\n"))
+        layout.addWidget(QLabel("Select a valid destination container or slot to move them to:"))
+
+        combo_dest = QComboBox()
+        dest_list = getattr(self, "dest_list", [])
+        for d in dest_list:
+            combo_dest.addItem(d["label"])
+        layout.addWidget(combo_dest)
+
+        btn_box = QHBoxLayout()
+        btn_move = QPushButton("Move All to Selected Destination")
+        btn_move.setStyleSheet("font-weight: bold; background-color: #2e7d32; color: white;")
+        btn_del = QPushButton("Delete All Orphaned Items")
+        btn_del.setStyleSheet("background-color: #c62828; color: white;")
+        btn_cancel = QPushButton("Cancel")
+
+        btn_box.addWidget(btn_move)
+        btn_box.addWidget(btn_del)
+        btn_box.addWidget(btn_cancel)
+        layout.addLayout(btn_box)
+
+        def do_move():
+            idx = combo_dest.currentIndex()
+            if 0 <= idx < len(dest_list):
+                d = dest_list[idx]
+                for o_idx in orphan_indices:
+                    items[o_idx]["slot"] = d["slot"]
+                    items[o_idx]["wearSlot"] = d["wearSlot"]
+            dialog.accept()
+
+        def do_del():
+            for o_idx in sorted(orphan_indices, reverse=True):
+                remove_item(self.data, o_idx)
+            dialog.accept()
+
+        btn_move.clicked.connect(do_move)
+        btn_del.clicked.connect(do_del)
+        btn_cancel.clicked.connect(dialog.reject)
+
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             self._update_container_filter_options()
             self._update_destination_options()
             self.populate_table()
+            self._on_table_selection_changed()
 
     def _on_repair_all(self):
         if not self.data:

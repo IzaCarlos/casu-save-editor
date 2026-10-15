@@ -1,6 +1,6 @@
 # casu-save-editor constants
 # version format: RELEASE.MAJOR.MINOR.PATCH (1 = indev)
-VERSION = "1.1.0.0"
+VERSION = "1.2.0.0"
 
 # 15 limbs in order from player prefab
 LIMB_NAMES = [

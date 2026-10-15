@@ -1,6 +1,8 @@
 import pytest
 from core.item_meta import (
     analyze_item_hierarchy,
+    get_container_children,
+    get_orphaned_indices,
     get_available_destinations,
     get_liquid_state,
     set_liquid_state,
@@ -9,7 +11,7 @@ from core.item_meta import (
     is_liquid_container,
     is_storage_container,
 )
-from core.modifier import add_item, repair_all_items
+from core.modifier import add_item, repair_all_items, remove_item
 
 
 def test_liquid_container_lrd():
@@ -80,6 +82,36 @@ def test_hierarchy_detection():
     # painkillers inside bigpack
     assert h[4]["depth"] == 1
     assert h[4]["parent_name"] == "bigpack"
+
+
+def test_fannypack_deleted_orphan_prevention():
+    # Scenario: fannypack was deleted, leaving chestdrain, tweezers, adhesivebandage
+    items = [
+        {"id": "chestdrain", "slot": -1, "wearSlot": "torsofront"},
+        {"id": "tweezers", "slot": -1, "wearSlot": "torsofront"},
+        {"id": "adhesivebandage", "slot": -1, "wearSlot": "torsofront"},
+    ]
+
+    h = analyze_item_hierarchy(items)
+
+    # NONE of them should be marked as "Worn (torsofront)" or "Inside chestdrain"
+    for entry in h:
+        assert entry["is_orphan"] is True
+        assert "ORPHAN" in entry["location_label"]
+        assert entry["parent_name"] != "chestdrain"
+
+    orphans = get_orphaned_indices(items)
+    assert orphans == [0, 1, 2]
+
+
+def test_get_container_children():
+    items = [
+        {"id": "fannypack", "slot": -1, "wearSlot": "torsofront"},
+        {"id": "chestdrain", "slot": -1, "wearSlot": "torsofront"},
+        {"id": "tweezers", "slot": -1, "wearSlot": "torsofront"},
+    ]
+    children = get_container_children(items, 0)
+    assert children == [1, 2]
 
 
 def test_repair_all_with_liquids():

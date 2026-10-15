@@ -60,11 +60,18 @@ def is_storage_container(item_id: str) -> bool:
     return item_id in CONTAINER_IDS
 
 
+def is_wearable_in_slot(item_id: str, wear_slot: str) -> bool:
+    if not wear_slot:
+        return False
+    meta = get_item_meta(item_id)
+    return meta.get("wearSlot") == wear_slot
+
+
 def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
-    # mirrors SaveSystem.cs loading loop
+    # tracks root containers and detects orphaned items
     results = []
-    root_slots = {}   # slot -> (index, item_id)
-    root_wears = {}   # wearSlot -> (index, item_id)
+    root_slots = {}   # slot -> (index, item_id, is_container)
+    root_wears = {}   # wearSlot -> (index, item_id, is_container)
 
     for i, it in enumerate(items):
         item_id = it.get("id", "")
@@ -72,33 +79,49 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
         wear = it.get("wearSlot")
 
         is_cont = is_storage_container(item_id)
+        is_wearable_here = is_wearable_in_slot(item_id, wear) if wear else False
+
+        parent_idx = None
+        parent_name = None
+        depth = 0
+        is_orphan = False
 
         if slot >= 0:
             if slot not in root_slots:
-                root_slots[slot] = (i, item_id)
+                root_slots[slot] = (i, item_id, is_cont)
                 loc_label = f"Held Slot {slot}"
-                parent_idx = None
-                parent_name = None
-                depth = 0
             else:
-                p_idx, p_name = root_slots[slot]
-                loc_label = f"Inside {p_name} (Slot {slot})"
-                parent_idx = p_idx
-                parent_name = p_name
-                depth = 1
+                p_idx, p_name, p_is_cont = root_slots[slot]
+                if p_is_cont:
+                    loc_label = f"Inside {p_name} (Slot {slot})"
+                    parent_idx = p_idx
+                    parent_name = p_name
+                    depth = 1
+                else:
+                    # Item held in slot is not a container, cannot have children
+                    loc_label = f"⚠️ [ORPHAN] Slot {slot} (held item is not a container)"
+                    is_orphan = True
         else:
-            if wear not in root_wears:
-                root_wears[wear] = (i, item_id)
-                loc_label = f"Worn ({wear})" if wear else "Worn"
-                parent_idx = None
-                parent_name = None
-                depth = 0
+            # Wearable slot (slot < 0)
+            if wear in root_wears:
+                p_idx, p_name, p_is_cont = root_wears[wear]
+                if p_is_cont:
+                    loc_label = f"Inside {p_name} ({wear})"
+                    parent_idx = p_idx
+                    parent_name = p_name
+                    depth = 1
+                else:
+                    loc_label = f"⚠️ [ORPHAN] Missing container ({wear})"
+                    is_orphan = True
             else:
-                p_idx, p_name = root_wears[wear]
-                loc_label = f"Inside {p_name} ({wear})"
-                parent_idx = p_idx
-                parent_name = p_name
-                depth = 1
+                # First time seeing this wearSlot
+                if is_wearable_here:
+                    root_wears[wear] = (i, item_id, is_cont)
+                    loc_label = f"Worn ({wear})" if wear else "Worn"
+                else:
+                    # Not wearable in this slot: parent container is missing
+                    loc_label = f"⚠️ [ORPHAN] Missing container ({wear})"
+                    is_orphan = True
 
         results.append({
             "index": i,
@@ -108,6 +131,7 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
             "parent_name": parent_name,
             "location_label": loc_label,
             "depth": depth,
+            "is_orphan": is_orphan,
             "slot": slot,
             "wearSlot": wear,
         })
@@ -115,8 +139,17 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
     return results
 
 
+def get_container_children(items: list[dict], container_idx: int) -> list[int]:
+    hierarchy = analyze_item_hierarchy(items)
+    return [h["index"] for h in hierarchy if h["parent_idx"] == container_idx]
+
+
+def get_orphaned_indices(items: list[dict]) -> list[int]:
+    hierarchy = analyze_item_hierarchy(items)
+    return [h["index"] for h in hierarchy if h["is_orphan"]]
+
+
 def get_available_destinations(items: list[dict]) -> list[dict]:
-    # returns valid slots and container destinations
     destinations = [
         {"label": "Hand / Quick Slot 0", "slot": 0, "wearSlot": None},
         {"label": "Hand / Quick Slot 1", "slot": 1, "wearSlot": None},
@@ -125,7 +158,7 @@ def get_available_destinations(items: list[dict]) -> list[dict]:
 
     hierarchy = analyze_item_hierarchy(items)
     for h in hierarchy:
-        if h["is_container"]:
+        if h["is_container"] and not h["is_orphan"]:
             idx = h["index"]
             name = h["item_id"]
             slot = h["slot"]
@@ -145,13 +178,13 @@ def get_available_destinations(items: list[dict]) -> list[dict]:
                     "container_idx": idx,
                 })
 
-    # standard wear slots
     standard_wears = [
         ("Worn: Back", "back"),
         ("Worn: Belt", "belt"),
         ("Worn: Torso Front", "torsofront"),
-        ("Worn: Head", "head"),
-        ("Worn: Face", "face"),
+        ("Worn: Head", "hat"),
+        ("Worn: Face", "mouth"),
+        ("Worn: Eyes", "eyes"),
         ("Worn: Neck", "neck"),
         ("Worn: Hands", "hands"),
         ("Worn: Thigh", "thigh"),
