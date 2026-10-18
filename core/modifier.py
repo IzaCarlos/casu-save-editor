@@ -1,10 +1,14 @@
 from core.item_meta import (
     is_liquid_container,
+    is_battery_item,
     refill_liquid,
-    set_liquid_state,
+    set_liquid_stack,
     get_item_meta,
+    get_battery_state,
+    set_battery_state,
     WATER_COMP_KEY,
     BATTERY_COMP_KEY,
+    PAINKILLERS_COMP_KEY,
 )
 
 
@@ -57,6 +61,38 @@ def heal_player(data: dict) -> None:
         "venomFake": 0.0,
     })
 
+    # Clear Painkillers / opiate toxicity in bodyComponents
+    body_comps = data.get("bodyComponents", {})
+    if PAINKILLERS_COMP_KEY in body_comps:
+        body_comps[PAINKILLERS_COMP_KEY].update({
+            "opiateAmount": 0.0,
+            "opiateTolerance": 0.0,
+            "opiateReception": 0.0,
+            "actualOpiateReception": 0.0,
+            "antagonistAmount": 0.0,
+        })
+
+
+def clear_toxins_and_rads(data: dict) -> None:
+    body = data.get("body", {})
+    body.update({
+        "venomTotal": 0.0,
+        "venomCurrent": 0.0,
+        "venomFake": 0.0,
+        "radiationSickness": 0.0,
+        "sicknessAmount": 0.0,
+        "septicShock": 0.0,
+        "internalBleeding": 0.0,
+        "hemothorax": 0.0,
+    })
+    body_comps = data.get("bodyComponents", {})
+    if PAINKILLERS_COMP_KEY in body_comps:
+        body_comps[PAINKILLERS_COMP_KEY].update({
+            "opiateAmount": 0.0,
+            "opiateReception": 0.0,
+            "actualOpiateReception": 0.0,
+        })
+
 
 def heal_limbs(data: dict) -> None:
     for limb in data.get("limbs", []):
@@ -82,6 +118,40 @@ def heal_limbs(data: dict) -> None:
         })
 
 
+def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
+    prosthetic_id = prosthetic_id.strip() if prosthetic_id else ""
+    if prosthetic_id in ("steelprosthesis", "peglimb", "peo"):
+        force = 0.5 if prosthetic_id == "peo" else (0.2 if prosthetic_id == "steelprosthesis" else -0.15)
+        armor = 0.25 if prosthetic_id == "steelprosthesis" else 0.0
+        limb["prostheticInfo"] = {
+            "hasProsthetic": True,
+            "itemId": prosthetic_id,
+            "forceChange": force,
+            "armorChange": armor,
+            "destroyItem": prosthetic_id,
+            "appearancePath": "",
+            "maxHoles": 0,
+            "r": 0.0,
+            "g": 0.0,
+            "b": 0.0,
+        }
+        limb["dismembered"] = False
+        limb["bleedAmount"] = 0.0
+    else:
+        limb["prostheticInfo"] = {
+            "hasProsthetic": False,
+            "itemId": "",
+            "forceChange": 0.0,
+            "armorChange": 0.0,
+            "destroyItem": "",
+            "appearancePath": "",
+            "maxHoles": 0,
+            "r": 0.0,
+            "g": 0.0,
+            "b": 0.0,
+        }
+
+
 def full_heal_everything(data: dict) -> None:
     heal_player(data)
     heal_limbs(data)
@@ -93,8 +163,13 @@ def repair_all_items(data: dict) -> None:
     for i, item in enumerate(items):
         item["condition"] = 1.0
         comp = comps[i] if i < len(comps) else {}
-        if is_liquid_container(item.get("id", ""), comp):
+        item_id = item.get("id", "")
+        if is_liquid_container(item_id, comp):
             refill_liquid(item, comp)
+        elif is_battery_item(item_id, comp):
+            b_state = get_battery_state(item, comp)
+            b_type = b_state["battery_type"] or ("largebattery" if item_id == "gravbag" else "mediumbattery")
+            set_battery_state(item, comp, b_type, 100.0)
 
 
 def add_item(
@@ -105,8 +180,8 @@ def add_item(
     wear_slot: str | None = None,
     label: str = "",
     swatch: int = 0,
-    liquid_id: str | None = None,
-    liquid_amount: float | None = None,
+    liquid_stack: list[dict] | None = None,
+    battery_type: str | None = None,
 ) -> dict:
     meta = get_item_meta(item_id)
     new_item = {
@@ -121,15 +196,15 @@ def add_item(
 
     comp = {}
     if is_liquid_container(item_id):
-        liq = liquid_id or meta.get("defaultLiquid", "water")
-        amt = liquid_amount if liquid_amount is not None else meta.get("capacity", 100.0)
-        set_liquid_state(new_item, comp, liq, amt)
-    elif meta.get("type") == "BatteryInfo":
-        comp[BATTERY_COMP_KEY] = {
-            "maxCharge": 100.0,
-            "batteryType": item_id,
-            "batteryWasFavourited": False,
-        }
+        stack = liquid_stack if liquid_stack is not None else meta.get("defaultContents", [])
+        if not stack:
+            def_liq = meta.get("defaultLiquid", "water")
+            cap = float(meta.get("capacity", 100.0))
+            stack = [{"liquidId": def_liq, "amount": cap}]
+        set_liquid_stack(new_item, comp, stack)
+    elif is_battery_item(item_id):
+        b_type = battery_type or ("largebattery" if item_id == "gravbag" else "mediumbattery")
+        set_battery_state(new_item, comp, b_type, condition * 100.0)
 
     data.setdefault("items", []).append(new_item)
     data.setdefault("itemComponents", []).append(comp)

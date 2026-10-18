@@ -1,1092 +1,1994 @@
 {
   "bandage": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": true
   },
   "rippeddressing": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": true
   },
   "bruisekit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": true
   },
   "medicalsuture": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "tourniquet": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "adhesivebandage": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": true
   },
   "analgesicgauze": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": true
   },
   "alginate": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": true
   },
   "rag": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": true
   },
   "sterilizedbandage": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": true
   },
   "plasticbandage": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": true
   },
   "musharm": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "paincream": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.5,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "reliefcream",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "reliefcream",
     "defaultLiquidAmount": 100.0
   },
   "woundglue": {
     "type": "LiquidItemInfo",
     "capacity": 80.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "woundglue",
+        "amount": 80.0
+      }
+    ],
     "defaultLiquid": "woundglue",
     "defaultLiquidAmount": 80.0
   },
   "boneweldingtool": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.1,
+    "scaleWeight": false
   },
   "peglimb": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.0,
+    "scaleWeight": false
   },
   "steelprosthesis": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.5,
+    "scaleWeight": false
   },
   "peo": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.5,
+    "scaleWeight": false
   },
   "morphine": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "morphine",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "morphine",
     "defaultLiquidAmount": 100.0
   },
   "syringe": {
     "type": "LiquidItemInfo",
-    "capacity": 100.0
+    "capacity": 100.0,
+    "weight": 0.25,
+    "scaleWeight": true
   },
   "makeshiftlrd": {
     "type": "LiquidItemInfo",
     "capacity": 50.0,
+    "weight": 0.75,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "lrdserum",
+        "amount": 50.0
+      }
+    ],
     "defaultLiquid": "lrdserum",
     "defaultLiquidAmount": 50.0
   },
   "lrd": {
     "type": "LiquidItemInfo",
     "capacity": 75.0,
+    "weight": 0.6,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "lrdserum",
+        "amount": 75.0
+      }
+    ],
     "defaultLiquid": "lrdserum",
     "defaultLiquidAmount": 75.0
   },
   "opium": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.25,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "opium",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "opium",
     "defaultLiquidAmount": 100.0
   },
   "heroin": {
     "type": "LiquidItemInfo",
     "capacity": 150.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "heroin",
+        "amount": 100.0
+      },
+      {
+        "liquidId": "water",
+        "amount": 50.0
+      }
+    ],
     "defaultLiquid": "heroin",
     "defaultLiquidAmount": 100.0
   },
   "naloxone": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "naloxone",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "naloxone",
     "defaultLiquidAmount": 100.0
   },
   "naltrexone": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "naltrexone",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "naltrexone",
     "defaultLiquidAmount": 100.0
   },
   "sodiumnitroprusside": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "sodiumnitroprusside",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "sodiumnitroprusside",
     "defaultLiquidAmount": 100.0
   },
   "vasopressin": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "vasopressin",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "vasopressin",
     "defaultLiquidAmount": 100.0
   },
   "amiodarone": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "amiodarone",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "amiodarone",
     "defaultLiquidAmount": 100.0
   },
   "fentanyl": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "water",
+        "amount": 90.0
+      },
+      {
+        "liquidId": "fentanyl",
+        "amount": 10.0
+      }
+    ],
     "defaultLiquid": "water",
     "defaultLiquidAmount": 90.0
   },
   "ceftriaxone": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "ceftriaxone",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "ceftriaxone",
     "defaultLiquidAmount": 100.0
   },
   "painkillers": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "painkillers",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "painkillers",
     "defaultLiquidAmount": 100.0
   },
   "keratinbooster": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "keratinbooster",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "keratinbooster",
     "defaultLiquidAmount": 100.0
   },
   "braingrow": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.5,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "braingrow",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "braingrow",
     "defaultLiquidAmount": 100.0
   },
   "neuralbooster": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": true
   },
   "autopump": {
     "type": "ItemInfo",
-    "wearSlot": "outertorso"
+    "wearSlot": "outertorso",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "aed": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "manualdefibrillator": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "minifleshrebuilder": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "antidepressants": {
     "type": "LiquidItemInfo",
     "capacity": 140.0,
+    "weight": 0.5,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "antidepressants",
+        "amount": 140.0
+      }
+    ],
     "defaultLiquid": "antidepressants",
     "defaultLiquidAmount": 140.0
   },
   "antibiotics": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "antibiotics",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "antibiotics",
     "defaultLiquidAmount": 100.0
   },
   "mindwipe": {
     "type": "LiquidItemInfo",
     "capacity": 60.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "mindwipe",
+        "amount": 30.0
+      },
+      {
+        "liquidId": "morphine",
+        "amount": 30.0
+      }
+    ],
     "defaultLiquid": "mindwipe",
     "defaultLiquidAmount": 30.0
   },
   "antiserum": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "antiserum",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "antiserum",
     "defaultLiquidAmount": 100.0
   },
   "antirad": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "antirad",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "antirad",
     "defaultLiquidAmount": 100.0
   },
   "sleepingpills": {
     "type": "LiquidItemInfo",
     "capacity": 25.0,
+    "weight": 0.4,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "sleepingpills",
+        "amount": 25.0
+      }
+    ],
     "defaultLiquid": "sleepingpills",
     "defaultLiquidAmount": 25.0
   },
   "rosepod": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.2,
+    "scaleWeight": false
   },
   "roselight": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": false
   },
   "splint": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "carcasssplint": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "bloodcoagulant": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "procoagulant",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "procoagulant",
     "defaultLiquidAmount": 100.0
   },
   "combatpen": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.15,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "highgradestimulant",
+        "amount": 60.0
+      },
+      {
+        "liquidId": "epinephrine",
+        "amount": 15.0
+      },
+      {
+        "liquidId": "oxyline",
+        "amount": 25.0
+      }
+    ],
     "defaultLiquid": "highgradestimulant",
     "defaultLiquidAmount": 60.0
   },
   "clottingmush": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": true
   },
   "chestdrain": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "icepack": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": false
   },
   "spacedrain": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "tweezers": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "lockpickingkit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.15,
+    "scaleWeight": false
   },
   "streptokinase": {
     "type": "LiquidItemInfo",
     "capacity": 100.0,
+    "weight": 0.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "streptokinase",
+        "amount": 100.0
+      }
+    ],
     "defaultLiquid": "streptokinase",
     "defaultLiquidAmount": 100.0
   },
   "bloodbag": {
     "type": "LiquidItemInfo",
     "capacity": 750.0,
+    "weight": 1.25,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "blood",
+        "amount": 750.0
+      }
+    ],
     "defaultLiquid": "blood",
     "defaultLiquidAmount": 750.0
   },
   "bloodsac": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": true
   },
   "venomgland": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "bunchunk": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": true
   },
   "saline": {
     "type": "LiquidItemInfo",
     "capacity": 750.0,
+    "weight": 1.1,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "saline",
+        "amount": 750.0
+      }
+    ],
     "defaultLiquid": "saline",
     "defaultLiquidAmount": 750.0
   },
   "ringersolution": {
     "type": "LiquidItemInfo",
     "capacity": 700.0,
+    "weight": 1.1,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "ringersolution",
+        "amount": 700.0
+      }
+    ],
     "defaultLiquid": "ringersolution",
     "defaultLiquidAmount": 700.0
   },
   "bloodbaghuman": {
     "type": "LiquidItemInfo",
     "capacity": 750.0,
+    "weight": 1.25,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "redblood",
+        "amount": 750.0
+      }
+    ],
     "defaultLiquid": "redblood",
     "defaultLiquidAmount": 750.0
   },
   "trashbag": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "plasticbag": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "foliagebag": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.75,
+    "scaleWeight": false
   },
   "gravbag": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "purse": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": false
   },
   "pouch": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "brokenbag": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": false
   },
   "box": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "toolbox": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 4.0,
+    "scaleWeight": false
   },
   "medkit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.2,
+    "scaleWeight": false
   },
   "disinfectant": {
     "type": "LiquidItemInfo",
     "capacity": 200.0,
+    "weight": 0.5,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "disinfectant",
+        "amount": 200.0
+      }
+    ],
     "defaultLiquid": "disinfectant",
     "defaultLiquidAmount": 200.0
   },
   "spraybottle": {
     "type": "LiquidItemInfo",
-    "capacity": 200.0
+    "capacity": 200.0,
+    "weight": 0.5,
+    "scaleWeight": true
   },
   "scrapmetal": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": true
   },
   "cryogeniccore": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "climbingrope": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.6,
+    "scaleWeight": true
   },
   "scaffoldingpack": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.0,
+    "scaleWeight": true
   },
   "filterstraw": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": true
   },
   "bloodcrystalshard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "soothingcrystalshard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "reliefcrystalshard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "turbulentcrystalshard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "oxygencrystalshard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "emissivecrystalshard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "digestioncrystalshard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "geofruit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.75,
+    "scaleWeight": true
   },
   "bread": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.75,
+    "scaleWeight": true
   },
   "cake": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.8,
+    "scaleWeight": true
   },
   "frigiantfruit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": true
   },
   "popfruit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": true
   },
   "spicevineleaf": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "helluce": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": true
   },
   "bulbskin": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "heatfernsponge": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "stonefruitclosed": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": true
   },
   "stonefruitopen": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": true
   },
   "banana": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": true
   },
   "foliagemeal": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.7,
+    "scaleWeight": true
   },
   "burger": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "pancake": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": true
   },
   "pizzaslice": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.2,
+    "scaleWeight": true
   },
   "bucketofchicken": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.5,
+    "scaleWeight": true
   },
   "bucketofnochicken": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "popcorn": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": true
   },
   "nopopcorn": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "steak": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "pemmican": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": true
   },
   "cookies": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.2,
+    "scaleWeight": true
   },
   "chips": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": true
   },
   "cereal": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.4,
+    "scaleWeight": true
   },
   "dogfood": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": true
   },
   "hardcandy": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": true
   },
   "fleshchunk": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 3.0,
+    "scaleWeight": true
   },
   "candybar": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": true
   },
   "chocolatebar": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": true
   },
   "paprikash": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": true
   },
   "nondescriptcan": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": true
   },
   "waterbottle": {
     "type": "LiquidItemInfo",
     "capacity": 500.0,
+    "weight": 1.25,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "water",
+        "amount": 500.0
+      }
+    ],
     "defaultLiquid": "water",
     "defaultLiquidAmount": 500.0
   },
   "minibarrel": {
     "type": "LiquidItemInfo",
-    "capacity": 10000.0
+    "capacity": 10000.0,
+    "weight": 12.0,
+    "scaleWeight": false
   },
   "milk": {
     "type": "LiquidItemInfo",
     "capacity": 1000.0,
+    "weight": 1.5,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "milk",
+        "amount": 1000.0
+      }
+    ],
     "defaultLiquid": "milk",
     "defaultLiquidAmount": 1000.0
   },
   "bowlofcereal": {
     "type": "LiquidItemInfo",
     "capacity": 500.0,
+    "weight": 1.0,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "cereal",
+        "amount": 500.0
+      }
+    ],
     "defaultLiquid": "cereal",
     "defaultLiquidAmount": 500.0
   },
   "chocolatemilk": {
     "type": "LiquidItemInfo",
     "capacity": 1000.0,
+    "weight": 1.6,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "chocolatemilk",
+        "amount": 1000.0
+      }
+    ],
     "defaultLiquid": "chocolatemilk",
     "defaultLiquidAmount": 1000.0
   },
   "ketchup": {
     "type": "LiquidItemInfo",
     "capacity": 300.0,
+    "weight": 1.0,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "ketchup",
+        "amount": 300.0
+      }
+    ],
     "defaultLiquid": "ketchup",
     "defaultLiquidAmount": 300.0
   },
   "waterjug": {
     "type": "LiquidItemInfo",
     "capacity": 3000.0,
+    "weight": 5.0,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "water",
+        "amount": 3000.0
+      }
+    ],
     "defaultLiquid": "water",
     "defaultLiquidAmount": 3000.0
   },
   "bleach": {
     "type": "LiquidItemInfo",
     "capacity": 1500.0,
+    "weight": 3.0,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "bleach",
+        "amount": 1500.0
+      }
+    ],
     "defaultLiquid": "bleach",
     "defaultLiquidAmount": 1500.0
   },
   "energydrink": {
     "type": "LiquidItemInfo",
     "capacity": 250.0,
+    "weight": 0.75,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "energydrink",
+        "amount": 250.0
+      }
+    ],
     "defaultLiquid": "energydrink",
     "defaultLiquidAmount": 250.0
   },
   "coffee": {
     "type": "LiquidItemInfo",
     "capacity": 250.0,
+    "weight": 0.5,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "coffee",
+        "amount": 250.0
+      }
+    ],
     "defaultLiquid": "coffee",
     "defaultLiquidAmount": 250.0
   },
   "soup": {
     "type": "LiquidItemInfo",
     "capacity": 300.0,
+    "weight": 1.0,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "soup",
+        "amount": 300.0
+      }
+    ],
     "defaultLiquid": "soup",
     "defaultLiquidAmount": 300.0
   },
   "sodabottle": {
     "type": "LiquidItemInfo",
     "capacity": 1000.0,
+    "weight": 2.3,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "soda",
+        "amount": 1000.0
+      }
+    ],
     "defaultLiquid": "soda",
     "defaultLiquidAmount": 1000.0
   },
   "applejuice": {
     "type": "LiquidItemInfo",
     "capacity": 800.0,
+    "weight": 1.65,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "applejuice",
+        "amount": 800.0
+      }
+    ],
     "defaultLiquid": "applejuice",
     "defaultLiquidAmount": 800.0
   },
   "lemonade": {
     "type": "LiquidItemInfo",
     "capacity": 750.0,
+    "weight": 1.65,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "lemonade",
+        "amount": 750.0
+      }
+    ],
     "defaultLiquid": "lemonade",
     "defaultLiquidAmount": 750.0
   },
   "icetea": {
     "type": "LiquidItemInfo",
     "capacity": 500.0,
+    "weight": 1.25,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "icetea",
+        "amount": 500.0
+      }
+    ],
     "defaultLiquid": "icetea",
     "defaultLiquidAmount": 500.0
   },
   "sodacan": {
     "type": "LiquidItemInfo",
     "capacity": 250.0,
+    "weight": 0.75,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "soda",
+        "amount": 250.0
+      }
+    ],
     "defaultLiquid": "soda",
     "defaultLiquidAmount": 250.0
   },
   "alcohol": {
     "type": "LiquidItemInfo",
     "capacity": 400.0,
+    "weight": 1.0,
+    "scaleWeight": true,
+    "defaultContents": [
+      {
+        "liquidId": "alcohol",
+        "amount": 400.0
+      }
+    ],
     "defaultLiquid": "alcohol",
     "defaultLiquidAmount": 400.0
   },
   "foliage": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "redfoliage": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "rope": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "exposedcore": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": false
   },
   "flammablepowder": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "browncap": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "funguschunk": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.4,
+    "scaleWeight": false
   },
   "dryfoliage": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "glowplantfruit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "antisepticmush": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "flashlight": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "emergencylight": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "pistol": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "smallmagazine": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "boxof12gauge": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.4,
+    "scaleWeight": false
   },
   "magazinebase": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "9mmround": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.03,
+    "scaleWeight": false
   },
   "rifle": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.75,
+    "scaleWeight": false
   },
   "makeshiftrifle": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.75,
+    "scaleWeight": false
   },
   "12gauge": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.05,
+    "scaleWeight": false
   },
   "shotgun": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": false
   },
   "riflemagazine": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "556round": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.05,
+    "scaleWeight": false
   },
   "casing": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.02,
+    "scaleWeight": false
   },
   "plushie": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.15,
+    "scaleWeight": false
   },
   "smallbattery": {
-    "type": "BatteryInfo"
+    "type": "BatteryInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "mediumbattery": {
-    "type": "BatteryInfo"
+    "type": "BatteryInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "largebattery": {
-    "type": "BatteryInfo"
+    "type": "BatteryInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "blueprint": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "lantern": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.35,
+    "scaleWeight": false
   },
   "lightbulb": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.4,
+    "scaleWeight": false
   },
   "nutrientbar": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": true
   },
   "primitivediggingtool": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.75,
+    "scaleWeight": false
   },
   "makeshiftdiggingtool": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.8,
+    "scaleWeight": false
   },
   "shovel": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.0,
+    "scaleWeight": false
   },
   "woodshovel": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "pitchfork": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.85,
+    "scaleWeight": false
   },
   "woodpitchfork": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": false
   },
   "minilaserdrill": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "plasmacutter": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 3.0,
+    "scaleWeight": false
   },
   "heavydrill": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 5.0,
+    "scaleWeight": false
   },
   "pickaxe": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.0,
+    "scaleWeight": false
   },
   "titaniumpickaxe": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.0,
+    "scaleWeight": false
   },
   "sledgehammer": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.5,
+    "scaleWeight": false
   },
   "wrench": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.65,
+    "scaleWeight": false
   },
   "makeshiftwrench": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "woodpickaxe": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.45,
+    "scaleWeight": false
   },
   "wooddiggingtool": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": false
   },
   "machete": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": false
   },
   "titaniummachete": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": false
   },
   "crudecleaver": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "sickle": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.75,
+    "scaleWeight": false
   },
   "woodsickle": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": false
   },
   "rake": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.25,
+    "scaleWeight": false
   },
   "claws": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": false
   },
   "trowel": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.45,
+    "scaleWeight": false
   },
   "titaniummultitool": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "woodtrowel": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "experimentflesh": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.2,
+    "scaleWeight": true
   },
   "animalflesh": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.75,
+    "scaleWeight": true
   },
   "internalorgans": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 2.8,
+    "scaleWeight": true
   },
   "blobflesh": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": true
   },
   "cactusflesh": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.9,
+    "scaleWeight": true
   },
   "watch": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "terrainscanner": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "nanotechscanner": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "geigercounter": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "handcrank": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "sleepingbag": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "liquidcentrifuge": {
     "type": "LiquidItemInfo",
-    "capacity": 1000.0
+    "capacity": 1000.0,
+    "weight": 0.9,
+    "scaleWeight": false
   },
   "epda": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "rangefinder": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.4,
+    "scaleWeight": false
   },
   "carcass": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "circuitboard": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "largecarcass": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "mp3player": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "mushpear": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "mushtail": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "aquapple": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "droppings": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.4,
+    "scaleWeight": false
   },
   "smallpack": {
     "type": "ItemInfo",
-    "wearSlot": "back"
+    "wearSlot": "back",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "duffelbag": {
     "type": "ItemInfo",
-    "wearSlot": "back"
+    "wearSlot": "back",
+    "weight": 0.9,
+    "scaleWeight": false
   },
   "slingbag": {
     "type": "ItemInfo",
-    "wearSlot": "back"
+    "wearSlot": "back",
+    "weight": 0.75,
+    "scaleWeight": false
   },
   "bigpack": {
     "type": "ItemInfo",
-    "wearSlot": "back"
+    "wearSlot": "back",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "legpouch": {
     "type": "ItemInfo",
-    "wearSlot": "thigh"
+    "wearSlot": "thigh",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "liquidpouch": {
     "type": "LiquidItemInfo",
     "wearSlot": "torsofront",
-    "capacity": 1000.0
+    "capacity": 1000.0,
+    "weight": 1.6,
+    "scaleWeight": true
   },
   "materialpouch": {
     "type": "ItemInfo",
-    "wearSlot": "thighback"
+    "wearSlot": "thighback",
+    "weight": 0.75,
+    "scaleWeight": false
   },
   "bikehelmet": {
     "type": "ItemInfo",
-    "wearSlot": "hat"
+    "wearSlot": "hat",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "riothelmet": {
     "type": "ItemInfo",
-    "wearSlot": "hat"
+    "wearSlot": "hat",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "makeshifthelmet": {
     "type": "ItemInfo",
-    "wearSlot": "hat"
+    "wearSlot": "hat",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "headlamp": {
     "type": "ItemInfo",
-    "wearSlot": "hat"
+    "wearSlot": "hat",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "makeshiftheadlamp": {
     "type": "ItemInfo",
-    "wearSlot": "hat"
+    "wearSlot": "hat",
+    "weight": 1.25,
+    "scaleWeight": false
   },
   "dustmask": {
     "type": "ItemInfo",
-    "wearSlot": "mouth"
+    "wearSlot": "mouth",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "safetyglasses": {
     "type": "ItemInfo",
-    "wearSlot": "eyes"
+    "wearSlot": "eyes",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "autozoomgoggles": {
     "type": "ItemInfo",
-    "wearSlot": "eyes"
+    "wearSlot": "eyes",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "blindfold": {
     "type": "ItemInfo",
-    "wearSlot": "blindfold"
+    "wearSlot": "blindfold",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "balaclava": {
     "type": "ItemInfo",
-    "wearSlot": "balaclava"
+    "wearSlot": "balaclava",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "earmuffs": {
     "type": "ItemInfo",
-    "wearSlot": "hat"
+    "wearSlot": "hat",
+    "weight": 0.25,
+    "scaleWeight": false
   },
   "holidayhat": {
     "type": "ItemInfo",
-    "wearSlot": "hat"
+    "wearSlot": "hat",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "scarf": {
     "type": "ItemInfo",
-    "wearSlot": "neck"
+    "wearSlot": "neck",
+    "weight": 0.15,
+    "scaleWeight": false
   },
   "mercscarf": {
     "type": "ItemInfo",
-    "wearSlot": "neck"
+    "wearSlot": "neck",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "regenerationchip": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "capacitorchip": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "swapchip": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "rejuvenationchip": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "aichip": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "kineticchip": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "latexgloves": {
     "type": "ItemInfo",
-    "wearSlot": "hands"
+    "wearSlot": "hands",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "tacticalgloves": {
     "type": "ItemInfo",
-    "wearSlot": "hands"
+    "wearSlot": "hands",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "armwarmers": {
     "type": "ItemInfo",
-    "wearSlot": "arms"
+    "wearSlot": "arms",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "limbwraps": {
     "type": "ItemInfo",
-    "wearSlot": "wraps"
+    "wearSlot": "wraps",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "tornshirt": {
     "type": "ItemInfo",
-    "wearSlot": "torso"
+    "wearSlot": "torso",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "scubadivinggear": {
     "type": "ItemInfo",
-    "wearSlot": "back"
+    "wearSlot": "back",
+    "weight": 1.5,
+    "scaleWeight": false
   },
   "sneakers": {
     "type": "ItemInfo",
-    "wearSlot": "feet"
+    "wearSlot": "feet",
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "tacticalboots": {
     "type": "ItemInfo",
-    "wearSlot": "feet"
+    "wearSlot": "feet",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "woodsandals": {
     "type": "ItemInfo",
-    "wearSlot": "feet"
+    "wearSlot": "feet",
+    "weight": 0.9,
+    "scaleWeight": false
   },
   "hoodie": {
     "type": "ItemInfo",
-    "wearSlot": "outertorso"
+    "wearSlot": "outertorso",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "striderpelt": {
     "type": "ItemInfo",
-    "wearSlot": "outertorso"
+    "wearSlot": "outertorso",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "climbingclaws": {
     "type": "ItemInfo",
-    "wearSlot": "hands"
+    "wearSlot": "hands",
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "jetpack": {
     "type": "ItemInfo",
-    "wearSlot": "back"
+    "wearSlot": "back",
+    "weight": 2.5,
+    "scaleWeight": false
   },
   "fannypack": {
     "type": "ItemInfo",
-    "wearSlot": "torsofront"
+    "wearSlot": "torsofront",
+    "weight": 0.15,
+    "scaleWeight": false
   },
   "bandolier": {
     "type": "ItemInfo",
-    "wearSlot": "bandolier"
+    "wearSlot": "bandolier",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "bellyarmor": {
     "type": "ItemInfo",
-    "wearSlot": "torsofront"
+    "wearSlot": "torsofront",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "kneepads": {
     "type": "ItemInfo",
-    "wearSlot": "knees"
+    "wearSlot": "knees",
+    "weight": 0.4,
+    "scaleWeight": false
   },
   "carapace": {
     "type": "ItemInfo",
-    "wearSlot": "outertorso"
+    "wearSlot": "outertorso",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "belt": {
     "type": "ItemInfo",
-    "wearSlot": "belt"
+    "wearSlot": "belt",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "traumarig": {
     "type": "ItemInfo",
-    "wearSlot": "torsofront"
+    "wearSlot": "torsofront",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "dynamite": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "present": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "grapplinghook": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": false
   },
   "craftingbottle": {
     "type": "LiquidItemInfo",
-    "capacity": 1000.0
+    "capacity": 1000.0,
+    "weight": 1.0,
+    "scaleWeight": true
   },
   "canteen": {
     "type": "LiquidItemInfo",
-    "capacity": 300.0
+    "capacity": 300.0,
+    "weight": 0.6,
+    "scaleWeight": false
   },
   "scrapcube": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "scrappanel": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "scraptube": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "woodscraps": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "woodcube": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "woodpanel": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "stick": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "charcoal": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "canvas": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.18,
+    "scaleWeight": false
   },
   "nails": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "string": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "ilmenitechunk": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.5,
+    "scaleWeight": false
   },
   "titaniumslab": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "titaniumsheet": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.2,
+    "scaleWeight": false
   },
   "titaniumrod": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.4,
+    "scaleWeight": false
   },
   "rawcopper": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.2,
+    "scaleWeight": false
   },
   "processedcopper": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "plasticchunk": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "bundleofwires": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.03,
+    "scaleWeight": false
   },
   "lcdscreen": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "autoinjector": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "flexiglass": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "drillrepairkit": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "firestarter": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   },
   "lighter": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.1,
+    "scaleWeight": false
   },
   "ryebulb": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 1.0,
+    "scaleWeight": false
   },
   "ryeflour": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.5,
+    "scaleWeight": false
   },
   "campfire": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 10.0,
+    "scaleWeight": false
   },
   "torch": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.8,
+    "scaleWeight": false
   },
   "flimsyknife": {
-    "type": "ItemInfo"
+    "type": "ItemInfo",
+    "weight": 0.3,
+    "scaleWeight": false
   }
 }

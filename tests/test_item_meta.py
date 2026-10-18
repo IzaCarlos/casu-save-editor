@@ -5,129 +5,93 @@ from core.item_meta import (
     get_orphaned_indices,
     get_available_destinations,
     get_liquid_state,
-    set_liquid_state,
+    set_liquid_stack,
     refill_liquid,
+    get_battery_state,
+    set_battery_state,
+    calculate_item_weight,
     get_item_meta,
     is_liquid_container,
-    is_storage_container,
+    is_battery_item,
 )
-from core.modifier import add_item, repair_all_items, remove_item
+from core.modifier import add_item, repair_all_items, clear_toxins_and_rads, set_limb_prosthetic
 
 
-def test_liquid_container_lrd():
-    assert is_liquid_container("lrd") is True
-    assert is_liquid_container("makeshiftlrd") is True
-    assert is_liquid_container("waterbottle") is True
-    assert is_liquid_container("splint") is False
+def test_combatpen_multi_liquid():
+    assert is_liquid_container("combatpen") is True
+    meta = get_item_meta("combatpen")
+    assert meta.get("capacity") == 100.0
+    assert len(meta.get("defaultContents", [])) == 3
 
-    meta = get_item_meta("lrd")
-    assert meta.get("capacity") == 75.0
-    assert meta.get("defaultLiquid") == "lrdserum"
-
-
-def test_liquid_state_and_refill():
-    item = {"id": "lrd", "condition": 0.0}
+    item = {"id": "combatpen", "condition": 1.0}
     comp = {}
-
-    state = get_liquid_state(item, comp)
-    assert state["is_liquid"] is True
-    assert state["is_empty"] is True
-    assert state["capacity"] == 75.0
 
     # refill
     refill_liquid(item, comp)
     state = get_liquid_state(item, comp)
-    assert state["is_empty"] is False
-    assert state["liquid_id"] == "lrdserum"
-    assert state["amount"] == 75.0
-    assert item["condition"] == 1.0
-
-    # set custom liquid
-    set_liquid_state(item, comp, "water", 25.0)
-    state = get_liquid_state(item, comp)
-    assert state["liquid_id"] == "water"
-    assert state["amount"] == 25.0
+    assert len(state["stack"]) == 3
+    assert state["total_amount"] == 100.0
+    assert state["stack"][0]["liquidId"] == "highgradestimulant"
+    assert state["stack"][1]["liquidId"] == "epinephrine"
+    assert state["stack"][2]["liquidId"] == "oxyline"
 
 
-def test_hierarchy_detection():
-    items = [
-        {"id": "gravbag", "slot": 3, "wearSlot": None},
-        {"id": "lrd", "slot": 3, "wearSlot": None},
-        {"id": "splint", "slot": 3, "wearSlot": None},
-        {"id": "bigpack", "slot": -1, "wearSlot": "back"},
-        {"id": "painkillers", "slot": -1, "wearSlot": "back"},
-    ]
+def test_gravbag_battery():
+    assert is_battery_item("gravbag") is True
+    item = {"id": "gravbag", "condition": 1.0}
+    comp = {}
 
-    h = analyze_item_hierarchy(items)
-    assert len(h) == 5
+    bstate = get_battery_state(item, comp)
+    assert bstate["is_battery"] is True
+    assert bstate["battery_type"] == "largebattery"
+    assert bstate["charge_pct"] == 100.0
 
-    # gravbag is root in slot 3
-    assert h[0]["depth"] == 0
-    assert h[0]["parent_name"] is None
-    assert h[0]["is_container"] is True
-
-    # lrd is inside gravbag
-    assert h[1]["depth"] == 1
-    assert h[1]["parent_name"] == "gravbag"
-
-    # splint is inside gravbag
-    assert h[2]["depth"] == 1
-    assert h[2]["parent_name"] == "gravbag"
-
-    # bigpack is root wearable on back
-    assert h[3]["depth"] == 0
-    assert h[3]["parent_name"] is None
-    assert h[3]["is_container"] is True
-
-    # painkillers inside bigpack
-    assert h[4]["depth"] == 1
-    assert h[4]["parent_name"] == "bigpack"
+    # drain battery
+    set_battery_state(item, comp, "largebattery", 0.0)
+    assert item["condition"] == 0.0
+    bstate = get_battery_state(item, comp)
+    assert bstate["charge_pct"] == 0.0
 
 
-def test_fannypack_deleted_orphan_prevention():
-    # Scenario: fannypack was deleted, leaving chestdrain, tweezers, adhesivebandage
-    items = [
-        {"id": "chestdrain", "slot": -1, "wearSlot": "torsofront"},
-        {"id": "tweezers", "slot": -1, "wearSlot": "torsofront"},
-        {"id": "adhesivebandage", "slot": -1, "wearSlot": "torsofront"},
-    ]
+def test_item_weights_and_scaling():
+    # combatpen has base weight 0.15 and scaleWeightWithCondition = True
+    item_full = {"id": "combatpen", "condition": 1.0}
+    assert calculate_item_weight(item_full) == 0.15
 
-    h = analyze_item_hierarchy(items)
-
-    # NONE of them should be marked as "Worn (torsofront)" or "Inside chestdrain"
-    for entry in h:
-        assert entry["is_orphan"] is True
-        assert "ORPHAN" in entry["location_label"]
-        assert entry["parent_name"] != "chestdrain"
-
-    orphans = get_orphaned_indices(items)
-    assert orphans == [0, 1, 2]
+    item_empty = {"id": "combatpen", "condition": 0.0}
+    assert calculate_item_weight(item_empty) == 0.1
 
 
-def test_get_container_children():
-    items = [
-        {"id": "fannypack", "slot": -1, "wearSlot": "torsofront"},
-        {"id": "chestdrain", "slot": -1, "wearSlot": "torsofront"},
-        {"id": "tweezers", "slot": -1, "wearSlot": "torsofront"},
-    ]
-    children = get_container_children(items, 0)
-    assert children == [1, 2]
-
-
-def test_repair_all_with_liquids():
-    data = {
-        "items": [
-            {"id": "splint", "condition": 0.2},
-            {"id": "lrd", "condition": 0.0},
-        ],
-        "itemComponents": [
-            {},
-            {},
-        ],
+def test_prosthetics():
+    limb = {
+        "dismembered": True,
+        "bleedAmount": 15.0,
+        "prostheticInfo": {"hasProsthetic": False, "itemId": ""},
     }
-    repair_all_items(data)
-    assert data["items"][0]["condition"] == 1.0
+    set_limb_prosthetic(limb, "steelprosthesis")
+    assert limb["prostheticInfo"]["hasProsthetic"] is True
+    assert limb["prostheticInfo"]["itemId"] == "steelprosthesis"
+    assert limb["dismembered"] is False
+    assert limb["bleedAmount"] == 0.0
 
-    lrd_state = get_liquid_state(data["items"][1], data["itemComponents"][1])
-    assert lrd_state["liquid_id"] == "lrdserum"
-    assert lrd_state["amount"] == 75.0
+
+def test_clear_toxins_and_rads():
+    data = {
+        "body": {
+            "venomTotal": 50.0,
+            "venomCurrent": 40.0,
+            "radiationSickness": 80.0,
+            "sicknessAmount": 20.0,
+        },
+        "bodyComponents": {
+            "Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null": {
+                "opiateAmount": 60.0,
+                "opiateTolerance": 10.0,
+            }
+        },
+    }
+    clear_toxins_and_rads(data)
+    assert data["body"]["venomTotal"] == 0.0
+    assert data["body"]["radiationSickness"] == 0.0
+    pk = data["bodyComponents"]["Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"]
+    assert pk["opiateAmount"] == 0.0

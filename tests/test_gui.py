@@ -43,12 +43,18 @@ def test_items_tab_hierarchy_and_liquids(qapp):
         "items": [
             {"id": "bigpack", "condition": 1.0, "slot": -1, "wearSlot": "back"},
             {"id": "lrd", "condition": 0.0, "slot": -1, "wearSlot": "back"},
-            {"id": "splint", "condition": 0.5, "slot": 0, "wearSlot": None},
+            {"id": "combatpen", "condition": 1.0, "slot": 0, "wearSlot": None},
         ],
         "itemComponents": [
             {},
             {"WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null": {"stack": []}},
-            {},
+            {"WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null": {
+                "stack": [
+                    {"liquidId": "highgradestimulant", "amount": 60.0},
+                    {"liquidId": "epinephrine", "amount": 15.0},
+                    {"liquidId": "oxyline", "amount": 25.0},
+                ]
+            }},
         ],
         "limbs": [],
         "body": {},
@@ -59,7 +65,6 @@ def test_items_tab_hierarchy_and_liquids(qapp):
     win.current_path = "test.sv"
     win.tab_items.load_data(data)
 
-    # Bigpack and LRD should be loaded
     assert win.tab_items.table.rowCount() == 3
 
     # Row 1 is LRD inside bigpack
@@ -70,12 +75,17 @@ def test_items_tab_hierarchy_and_liquids(qapp):
     item_stat = win.tab_items.table.item(1, 3).text()
     assert "Liquid: EMPTY" in item_stat
 
+    # Row 2 is combatpen with 3 liquids
+    pen_stat = win.tab_items.table.item(2, 3).text()
+    assert "Liquid [3]" in pen_stat
+    assert "highgradestimulant" in pen_stat
+
     # Select LRD row
     win.tab_items.table.setCurrentCell(1, 1)
     win.tab_items._on_table_selection_changed()
     assert not win.tab_items.frame_ins_liquid.isHidden()
 
     # Click refill
-    win.tab_items._on_ins_refill()
+    win.tab_items._on_ins_refill_default()
     new_stat = win.tab_items.table.item(1, 3).text()
     assert "Liquid: lrdserum (75.0 / 75 ml)" in new_stat

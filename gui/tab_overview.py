@@ -11,8 +11,10 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QPushButton,
     QScrollArea,
+    QComboBox,
 )
-from core.modifier import heal_player, unmark_cheated, full_heal_everything
+from core.modifier import heal_player, unmark_cheated, full_heal_everything, clear_toxins_and_rads
+from core.item_meta import PAINKILLERS_COMP_KEY
 
 
 class OverviewTab(QWidget):
@@ -31,14 +33,19 @@ class OverviewTab(QWidget):
         # Quick actions bar
         actions_box = QGroupBox("Quick Actions")
         actions_layout = QHBoxLayout(actions_box)
-        
+
         self.btn_full_heal = QPushButton("Full Heal (Vitals + Limbs)")
-        self.btn_full_heal.setStyleSheet("font-weight: bold; padding: 6px 12px;")
+        self.btn_full_heal.setStyleSheet("font-weight: bold; padding: 6px 12px; background-color: #00695c; color: white;")
         self.btn_full_heal.clicked.connect(self._on_full_heal)
         actions_layout.addWidget(self.btn_full_heal)
 
+        self.btn_clear_toxins = QPushButton("Clear Toxins, Rads & Opiates")
+        self.btn_clear_toxins.setStyleSheet("font-weight: bold; padding: 6px 12px; background-color: #5c6bc0; color: white;")
+        self.btn_clear_toxins.clicked.connect(self._on_clear_toxins)
+        actions_layout.addWidget(self.btn_clear_toxins)
+
         self.btn_uncheat = QPushButton("Unmark Cheated (Enable Achievements)")
-        self.btn_uncheat.setStyleSheet("font-weight: bold; padding: 6px 12px;")
+        self.btn_uncheat.setStyleSheet("font-weight: bold; padding: 6px 12px; background-color: #2e7d32; color: white;")
         self.btn_uncheat.clicked.connect(self._on_uncheat)
         actions_layout.addWidget(self.btn_uncheat)
 
@@ -93,12 +100,33 @@ class OverviewTab(QWidget):
         self.spin_calories.setRange(0, 10000000)
         meta_grid.addWidget(self.spin_calories, 4, 1)
 
-        meta_grid.addWidget(QLabel("Character ID:"), 4, 2)
-        self.spin_character = QSpinBox()
-        self.spin_character.setRange(0, 10)
-        meta_grid.addWidget(self.spin_character, 4, 3)
-
         layout.addWidget(meta_box)
+
+        # Character Identity & Details
+        char_box = QGroupBox("Character Identity")
+        char_grid = QGridLayout(char_box)
+
+        char_grid.addWidget(QLabel("Character ID (cId):"), 0, 0)
+        self.spin_cid = QSpinBox()
+        self.spin_cid.setRange(0, 99999999)
+        char_grid.addWidget(self.spin_cid, 0, 1)
+
+        char_grid.addWidget(QLabel("Species / Type (character):"), 0, 2)
+        self.combo_char_type = QComboBox()
+        self.combo_char_type.addItems(["0: Dune", "1: Experiment", "2: Milky"])
+        char_grid.addWidget(self.combo_char_type, 0, 3)
+
+        char_grid.addWidget(QLabel("Age:"), 1, 0)
+        self.spin_cage = QSpinBox()
+        self.spin_cage.setRange(0, 999)
+        char_grid.addWidget(self.spin_cage, 1, 1)
+
+        char_grid.addWidget(QLabel("Height:"), 1, 2)
+        self.spin_cheight = QSpinBox()
+        self.spin_cheight.setRange(0, 999)
+        char_grid.addWidget(self.spin_cheight, 1, 3)
+
+        layout.addWidget(char_box)
 
         # Body Vitals
         vitals_box = QGroupBox("Player Vitals")
@@ -118,6 +146,22 @@ class OverviewTab(QWidget):
         self.spin_shock = self._add_stat(vitals_grid, "Shock:", 5, 2, 0.0, 100.0)
 
         layout.addWidget(vitals_box)
+
+        # Toxins, Radiation & Drugs
+        toxins_box = QGroupBox("Toxins, Radiation & Drugs (Afflictions)")
+        toxins_grid = QGridLayout(toxins_box)
+
+        self.spin_radiation = self._add_stat(toxins_grid, "Radiation Sickness:", 0, 0, 0.0, 100.0)
+        self.spin_venom_total = self._add_stat(toxins_grid, "Venom Total:", 0, 2, 0.0, 100.0)
+        self.spin_venom_curr = self._add_stat(toxins_grid, "Venom Current:", 1, 0, 0.0, 100.0)
+        self.spin_sickness = self._add_stat(toxins_grid, "Sickness Amount:", 1, 2, 0.0, 100.0)
+        self.spin_opiate = self._add_stat(toxins_grid, "Opiate Amount:", 2, 0, 0.0, 100.0)
+        self.spin_opiate_tol = self._add_stat(toxins_grid, "Opiate Tolerance:", 2, 2, 0.0, 100.0)
+        self.spin_internal_bleed = self._add_stat(toxins_grid, "Internal Bleeding:", 3, 0, 0.0, 100.0)
+        self.spin_hemothorax = self._add_stat(toxins_grid, "Hemothorax:", 3, 2, 0.0, 100.0)
+        self.spin_septic = self._add_stat(toxins_grid, "Septic Shock:", 4, 0, 0.0, 100.0)
+
+        layout.addWidget(toxins_box)
 
         # Skills
         skills_box = QGroupBox("Attributes & Skills")
@@ -168,8 +212,16 @@ class OverviewTab(QWidget):
         self.spin_loot_rarity.setValue(float(data.get("lootRarity", 1.0)))
         self.spin_trap_rarity.setValue(float(data.get("trapRarity", 1.0)))
         self.spin_calories.setValue(int(data.get("caloriesConsumed", 0)))
-        self.spin_character.setValue(int(data.get("character", 0)))
 
+        # Character Identity
+        self.spin_cid.setValue(int(data.get("cId", 0)))
+        char_idx = int(data.get("character", 0))
+        if 0 <= char_idx < self.combo_char_type.count():
+            self.combo_char_type.setCurrentIndex(char_idx)
+        self.spin_cage.setValue(int(data.get("cAge", 20)))
+        self.spin_cheight.setValue(int(data.get("cHeight", 130)))
+
+        # Vitals
         self.spin_blood_vol.setValue(float(body.get("bloodVolume", 100.0)))
         self.spin_blood_oxy.setValue(float(body.get("bloodOxygen", 100.0)))
         self.spin_heart_rate.setValue(float(body.get("heartRate", 80.0)))
@@ -182,6 +234,21 @@ class OverviewTab(QWidget):
         self.spin_energy.setValue(float(body.get("energy", 100.0)))
         self.spin_temp.setValue(float(body.get("temperature", 36.6)))
         self.spin_shock.setValue(float(body.get("shock", 0.0)))
+
+        # Toxins, Rads, Afflictions
+        self.spin_radiation.setValue(float(body.get("radiationSickness", 0.0)))
+        self.spin_venom_total.setValue(float(body.get("venomTotal", 0.0)))
+        self.spin_venom_curr.setValue(float(body.get("venomCurrent", 0.0)))
+        self.spin_sickness.setValue(float(body.get("sicknessAmount", 0.0)))
+        self.spin_internal_bleed.setValue(float(body.get("internalBleeding", 0.0)))
+        self.spin_hemothorax.setValue(float(body.get("hemothorax", 0.0)))
+        self.spin_septic.setValue(float(body.get("septicShock", 0.0)))
+
+        # Opiates
+        body_comps = data.get("bodyComponents", {})
+        painkillers = body_comps.get(PAINKILLERS_COMP_KEY, {})
+        self.spin_opiate.setValue(float(painkillers.get("opiateAmount", 0.0)))
+        self.spin_opiate_tol.setValue(float(painkillers.get("opiateTolerance", 0.0)))
 
         skills = body.get("skills", {})
         self.spin_str.setValue(int(skills.get("STR", 10)))
@@ -201,7 +268,12 @@ class OverviewTab(QWidget):
         data["lootRarity"] = self.spin_loot_rarity.value()
         data["trapRarity"] = self.spin_trap_rarity.value()
         data["caloriesConsumed"] = self.spin_calories.value()
-        data["character"] = self.spin_character.value()
+
+        # Character Identity
+        data["cId"] = self.spin_cid.value()
+        data["character"] = self.combo_char_type.currentIndex()
+        data["cAge"] = self.spin_cage.value()
+        data["cHeight"] = self.spin_cheight.value()
 
         body = data.setdefault("body", {})
         body["bloodVolume"] = self.spin_blood_vol.value()
@@ -217,6 +289,26 @@ class OverviewTab(QWidget):
         body["temperature"] = self.spin_temp.value()
         body["shock"] = self.spin_shock.value()
 
+        # Toxins, Rads
+        body["radiationSickness"] = self.spin_radiation.value()
+        body["venomTotal"] = self.spin_venom_total.value()
+        body["venomCurrent"] = self.spin_venom_curr.value()
+        body["sicknessAmount"] = self.spin_sickness.value()
+        body["internalBleeding"] = self.spin_internal_bleed.value()
+        body["hemothorax"] = self.spin_hemothorax.value()
+        body["septicShock"] = self.spin_septic.value()
+
+        # Opiates
+        op_amt = self.spin_opiate.value()
+        op_tol = self.spin_opiate_tol.value()
+        if op_amt > 0.0 or op_tol > 0.0:
+            body_comps = data.setdefault("bodyComponents", {})
+            pk = body_comps.setdefault(PAINKILLERS_COMP_KEY, {})
+            pk["opiateAmount"] = op_amt
+            pk["opiateTolerance"] = op_tol
+            pk["opiateReception"] = op_amt - op_tol
+            pk["actualOpiateReception"] = op_amt - op_tol
+
         skills = body.setdefault("skills", {})
         skills["STR"] = self.spin_str.value()
         skills["RES"] = self.spin_res.value()
@@ -226,6 +318,12 @@ class OverviewTab(QWidget):
         if not self.data:
             return
         full_heal_everything(self.data)
+        self.load_data(self.data)
+
+    def _on_clear_toxins(self):
+        if not self.data:
+            return
+        clear_toxins_and_rads(self.data)
         self.load_data(self.data)
 
     def _on_uncheat(self):

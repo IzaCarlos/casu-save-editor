@@ -13,6 +13,16 @@ CONTAINER_IDS = {
     "trashbag", "traumarig"
 }
 
+BATTERY_ITEM_IDS = {
+    "aed", "autopump", "autozoomgoggles", "epda", "flashlight", "geigercounter",
+    "grapplinghook", "gravbag", "handcrank", "headlamp", "heavydrill", "lightbulb",
+    "manualdefibrillator", "minilaserdrill", "mp3player", "plasmacutter",
+    "rangefinder", "terrainscanner", "watch", "smallbattery", "mediumbattery", "largebattery"
+}
+
+BATTERY_TYPES = ["", "smallbattery", "mediumbattery", "largebattery"]
+BATTERY_CHARGES = {"smallbattery": 50.0, "mediumbattery": 100.0, "largebattery": 300.0}
+
 LIQUID_IDS = [
     "alcohol", "alienblood", "amiodarone", "antibiotics", "antidepressants",
     "antirad", "antiserum", "antivenom", "applejuice", "biochem", "bleach",
@@ -32,6 +42,7 @@ LIQUID_IDS = [
 
 WATER_COMP_KEY = "WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 BATTERY_COMP_KEY = "BatteryItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+PAINKILLERS_COMP_KEY = "Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 
 
 def get_item_meta(item_id: str) -> dict:
@@ -48,6 +59,8 @@ def is_liquid_container(item_id: str, comp_dict: dict | None = None) -> bool:
 
 
 def is_battery_item(item_id: str, comp_dict: dict | None = None) -> bool:
+    if item_id in BATTERY_ITEM_IDS:
+        return True
     meta = get_item_meta(item_id)
     if meta.get("type") == "BatteryInfo":
         return True
@@ -67,11 +80,22 @@ def is_wearable_in_slot(item_id: str, wear_slot: str) -> bool:
     return meta.get("wearSlot") == wear_slot
 
 
+def calculate_item_weight(item: dict) -> float:
+    item_id = item.get("id", "")
+    meta = get_item_meta(item_id)
+    base_weight = float(meta.get("weight", 1.0))
+    scale = meta.get("scaleWeight", False)
+    cond = max(0.0, min(1.0, float(item.get("condition", 1.0))))
+    if scale:
+        # Mathf.Lerp(0.1f, Stats.weight, condition)
+        return round(0.1 + (base_weight - 0.1) * cond, 2)
+    return round(base_weight, 2)
+
+
 def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
-    # tracks root containers and detects orphaned items
     results = []
-    root_slots = {}   # slot -> (index, item_id, is_container)
-    root_wears = {}   # wearSlot -> (index, item_id, is_container)
+    root_slots = {}
+    root_wears = {}
 
     for i, it in enumerate(items):
         item_id = it.get("id", "")
@@ -98,11 +122,9 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
                     parent_name = p_name
                     depth = 1
                 else:
-                    # Item held in slot is not a container, cannot have children
                     loc_label = f"⚠️ [ORPHAN] Slot {slot} (held item is not a container)"
                     is_orphan = True
         else:
-            # Wearable slot (slot < 0)
             if wear in root_wears:
                 p_idx, p_name, p_is_cont = root_wears[wear]
                 if p_is_cont:
@@ -114,12 +136,10 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
                     loc_label = f"⚠️ [ORPHAN] Missing container ({wear})"
                     is_orphan = True
             else:
-                # First time seeing this wearSlot
                 if is_wearable_here:
                     root_wears[wear] = (i, item_id, is_cont)
                     loc_label = f"Worn ({wear})" if wear else "Worn"
                 else:
-                    # Not wearable in this slot: parent container is missing
                     loc_label = f"⚠️ [ORPHAN] Missing container ({wear})"
                     is_orphan = True
 
@@ -134,6 +154,7 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
             "is_orphan": is_orphan,
             "slot": slot,
             "wearSlot": wear,
+            "weight": calculate_item_weight(it),
         })
 
     return results
@@ -200,60 +221,102 @@ def get_liquid_state(item: dict, comp_dict: dict | None) -> dict:
     item_id = item.get("id", "")
     meta = get_item_meta(item_id)
     capacity = float(meta.get("capacity", 100.0))
-    default_liquid = meta.get("defaultLiquid", "water")
+    default_contents = meta.get("defaultContents", [])
+    if not default_contents:
+        def_liq = meta.get("defaultLiquid", "water")
+        def_amt = float(meta.get("defaultLiquidAmount", capacity))
+        default_contents = [{"liquidId": def_liq, "amount": def_amt}]
 
     if not is_liquid_container(item_id, comp_dict):
         return {
             "is_liquid": False,
-            "liquid_id": "",
-            "amount": 0.0,
             "capacity": 0.0,
+            "stack": [],
+            "total_amount": 0.0,
             "is_empty": True,
-            "default_liquid": default_liquid,
+            "default_contents": default_contents,
         }
 
     stack = []
     if comp_dict and WATER_COMP_KEY in comp_dict:
-        stack = comp_dict[WATER_COMP_KEY].get("stack", [])
+        raw_stack = comp_dict[WATER_COMP_KEY].get("stack", [])
+        for entry in raw_stack:
+            if isinstance(entry, dict) and "liquidId" in entry:
+                stack.append({
+                    "liquidId": str(entry.get("liquidId", "")),
+                    "amount": float(entry.get("amount", 0.0)),
+                })
 
-    if stack and len(stack) > 0:
-        liq_id = stack[0].get("liquidId", default_liquid)
-        amt = float(stack[0].get("amount", 0.0))
-        return {
-            "is_liquid": True,
-            "liquid_id": liq_id,
-            "amount": amt,
-            "capacity": capacity,
-            "is_empty": amt <= 0.0,
-            "default_liquid": default_liquid,
-        }
-
+    total_amt = sum(s["amount"] for s in stack)
     return {
         "is_liquid": True,
-        "liquid_id": default_liquid,
-        "amount": 0.0,
         "capacity": capacity,
-        "is_empty": True,
-        "default_liquid": default_liquid,
+        "stack": stack,
+        "total_amount": total_amt,
+        "is_empty": total_amt <= 0.0,
+        "default_contents": default_contents,
     }
 
 
-def set_liquid_state(item: dict, comp_dict: dict, liquid_id: str, amount: float) -> None:
-    amount = max(0.0, float(amount))
+def set_liquid_stack(item: dict, comp_dict: dict, stack: list[dict]) -> None:
     if WATER_COMP_KEY not in comp_dict:
         comp_dict[WATER_COMP_KEY] = {}
 
-    if amount > 0.0 and liquid_id:
-        comp_dict[WATER_COMP_KEY]["stack"] = [{"liquidId": liquid_id, "amount": amount}]
-        item["condition"] = 1.0
-    else:
-        comp_dict[WATER_COMP_KEY]["stack"] = []
-        item["condition"] = 0.0
+    clean_stack = []
+    for s in stack:
+        amt = float(s.get("amount", 0.0))
+        liq = str(s.get("liquidId", "")).strip()
+        if amt > 0.0 and liq:
+            clean_stack.append({"liquidId": liq, "amount": amt})
+
+    comp_dict[WATER_COMP_KEY]["stack"] = clean_stack
+    total = sum(s["amount"] for s in clean_stack)
+    item["condition"] = 1.0 if total > 0.0 else 0.0
 
 
 def refill_liquid(item: dict, comp_dict: dict) -> None:
     item_id = item.get("id", "")
     meta = get_item_meta(item_id)
-    cap = float(meta.get("capacity", 100.0))
-    default_liq = meta.get("defaultLiquid", "water")
-    set_liquid_state(item, comp_dict, default_liq, cap)
+    def_contents = meta.get("defaultContents", [])
+    if not def_contents:
+        def_liq = meta.get("defaultLiquid", "water")
+        cap = float(meta.get("capacity", 100.0))
+        def_contents = [{"liquidId": def_liq, "amount": cap}]
+    set_liquid_stack(item, comp_dict, def_contents)
+
+
+def get_battery_state(item: dict, comp_dict: dict | None) -> dict:
+    item_id = item.get("id", "")
+    if not is_battery_item(item_id, comp_dict):
+        return {"is_battery": False, "battery_type": "", "max_charge": 0.0, "charge_pct": 0.0, "has_battery": False}
+
+    b_type = "largebattery" if item_id == "gravbag" else "mediumbattery"
+    max_charge = BATTERY_CHARGES.get(b_type, 100.0)
+
+    if comp_dict and BATTERY_COMP_KEY in comp_dict:
+        b_data = comp_dict[BATTERY_COMP_KEY]
+        b_type = b_data.get("batteryType", b_type)
+        max_charge = float(b_data.get("maxCharge", BATTERY_CHARGES.get(b_type, 100.0)))
+
+    cond = float(item.get("condition", 1.0))
+    has_b = bool(b_type and b_type != "")
+    return {
+        "is_battery": True,
+        "battery_type": b_type,
+        "max_charge": max_charge,
+        "charge_pct": cond * 100.0,
+        "has_battery": has_b,
+    }
+
+
+def set_battery_state(item: dict, comp_dict: dict, battery_type: str, charge_pct: float) -> None:
+    if BATTERY_COMP_KEY not in comp_dict:
+        comp_dict[BATTERY_COMP_KEY] = {}
+
+    max_ch = BATTERY_CHARGES.get(battery_type, 100.0) if battery_type else 0.0
+    comp_dict[BATTERY_COMP_KEY].update({
+        "batteryType": battery_type,
+        "maxCharge": max_ch,
+        "batteryWasFavourited": False,
+    })
+    item["condition"] = max(0.0, min(1.0, float(charge_pct) / 100.0))
