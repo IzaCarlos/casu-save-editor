@@ -119,6 +119,9 @@ class ItemsTab(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.verticalHeader().setVisible(False)
         splitter.addWidget(self.table)
 
         # Bottom Inspector & Add Panels
@@ -147,6 +150,12 @@ class ItemsTab(QWidget):
         self.lbl_ins_orphan_warn.setStyleSheet("color: #ff5555; font-weight: bold;")
         self.lbl_ins_orphan_warn.setVisible(False)
         inspect_layout.addWidget(self.lbl_ins_orphan_warn)
+
+        # shown instead of the editors when nothing is selected
+        self.lbl_ins_placeholder = QLabel("Select an item in the table to edit it.")
+        self.lbl_ins_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_ins_placeholder.setStyleSheet("color: #6272a4; padding: 18px;")
+        inspect_layout.addWidget(self.lbl_ins_placeholder)
 
         # Multi-Liquid Controls in Inspector
         self.frame_ins_liquid = QFrame()
@@ -221,17 +230,32 @@ class ItemsTab(QWidget):
         self.spin_ins_cond.setValue(100.0)
         self.spin_ins_cond.valueChanged.connect(self._on_ins_cond_edited)
         cond_layout.addWidget(self.spin_ins_cond)
+        cond_layout.addStretch()
 
-        cond_layout.addWidget(QLabel("Label:"))
+        inspect_layout.addWidget(self.frame_ins_cond)
+
+        # label + favourite apply to every item type
+        self.frame_ins_common = QFrame()
+        common_layout = QHBoxLayout(self.frame_ins_common)
+        common_layout.setContentsMargins(0, 0, 0, 0)
+
+        common_layout.addWidget(QLabel("Label:"))
         self.txt_ins_label = QLineEdit()
         self.txt_ins_label.textChanged.connect(self._on_ins_label_edited)
-        cond_layout.addWidget(self.txt_ins_label)
+        common_layout.addWidget(self.txt_ins_label)
 
         self.chk_ins_fav = QCheckBox("Favourited")
         self.chk_ins_fav.stateChanged.connect(self._on_ins_fav_edited)
-        cond_layout.addWidget(self.chk_ins_fav)
+        common_layout.addWidget(self.chk_ins_fav)
 
-        inspect_layout.addWidget(self.frame_ins_cond)
+        inspect_layout.addWidget(self.frame_ins_common)
+        inspect_layout.addStretch()
+
+        # start in the empty state
+        for f in (self.frame_ins_liquid, self.frame_ins_battery, self.frame_ins_cond, self.frame_ins_common):
+            f.setVisible(False)
+        self.combo_ins_dest.setEnabled(False)
+
         bottom_layout.addWidget(self.inspect_box, 4)
 
         # Panel 2: Spawn Item (with Smart Autofill)
@@ -275,6 +299,7 @@ class ItemsTab(QWidget):
         self.add_row2.addWidget(self.btn_add_item)
 
         add_layout.addLayout(self.add_row2)
+        add_layout.addStretch()
         bottom_layout.addWidget(self.add_box, 3)
 
         splitter.addWidget(bottom_widget)
@@ -503,6 +528,10 @@ class ItemsTab(QWidget):
         if not (0 <= row < len(items)):
             self.lbl_ins_item.setText("- None -")
             self.lbl_ins_orphan_warn.setVisible(False)
+            for f in (self.frame_ins_liquid, self.frame_ins_battery, self.frame_ins_cond, self.frame_ins_common):
+                f.setVisible(False)
+            self.lbl_ins_placeholder.setVisible(True)
+            self.combo_ins_dest.setEnabled(False)
             return
 
         item = items[row]
@@ -538,6 +567,9 @@ class ItemsTab(QWidget):
         self.frame_ins_liquid.setVisible(is_liq)
         self.frame_ins_battery.setVisible(is_bat)
         self.frame_ins_cond.setVisible(not is_liq and not is_bat)
+        self.frame_ins_common.setVisible(True)
+        self.lbl_ins_placeholder.setVisible(False)
+        self.combo_ins_dest.setEnabled(True)
 
         if is_liq:
             self._populate_inspector_liquids(item, comp)
@@ -570,13 +602,13 @@ class ItemsTab(QWidget):
             self.spin_ins_cond.setValue(float(item.get("condition", 1.0)) * 100.0)
             self.spin_ins_cond.blockSignals(False)
 
-            self.txt_ins_label.blockSignals(True)
-            self.txt_ins_label.setText(str(item.get("label", "")))
-            self.txt_ins_label.blockSignals(False)
+        self.txt_ins_label.blockSignals(True)
+        self.txt_ins_label.setText(str(item.get("label", "")))
+        self.txt_ins_label.blockSignals(False)
 
-            self.chk_ins_fav.blockSignals(True)
-            self.chk_ins_fav.setChecked(bool(item.get("favourited", False)))
-            self.chk_ins_fav.blockSignals(False)
+        self.chk_ins_fav.blockSignals(True)
+        self.chk_ins_fav.setChecked(bool(item.get("favourited", False)))
+        self.chk_ins_fav.blockSignals(False)
 
         self._is_updating = False
 

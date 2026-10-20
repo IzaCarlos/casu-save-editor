@@ -89,3 +89,47 @@ def test_items_tab_hierarchy_and_liquids(qapp):
     win.tab_items._on_ins_refill_default()
     new_stat = win.tab_items.table.item(1, 3).text()
     assert "Liquid: lrdserum (75.0 / 75 ml)" in new_stat
+
+
+def test_inspector_shows_only_relevant_editor(qapp):
+    comp_key = "WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+    data = {
+        "items": [
+            {"id": "splint", "condition": 0.5, "slot": 0, "wearSlot": None, "label": "", "favourited": False},
+            {"id": "lrd", "condition": 1.0, "slot": 1, "wearSlot": None, "label": "", "favourited": False},
+        ],
+        "itemComponents": [{}, {comp_key: {"stack": []}}],
+        "limbs": [],
+        "body": {},
+    }
+    win = MainWindow()
+    win.data = data
+    t = win.tab_items
+    t.load_data(data)
+
+    # nothing selected: only the placeholder
+    t.table.clearSelection()
+    t.table.setCurrentCell(-1, -1)
+    t._on_table_selection_changed()
+    assert not t.lbl_ins_placeholder.isHidden()
+    assert t.frame_ins_liquid.isHidden() and t.frame_ins_battery.isHidden() and t.frame_ins_cond.isHidden()
+
+    # plain item: condition + label row
+    t.table.setCurrentCell(0, 1)
+    t._on_table_selection_changed()
+    assert not t.frame_ins_cond.isHidden() and not t.frame_ins_common.isHidden()
+    assert t.frame_ins_liquid.isHidden() and t.lbl_ins_placeholder.isHidden()
+
+    # liquid item: liquid editor + label row, no condition
+    t.table.setCurrentCell(1, 1)
+    t._on_table_selection_changed()
+    assert not t.frame_ins_liquid.isHidden() and not t.frame_ins_common.isHidden()
+    assert t.frame_ins_cond.isHidden()
+    t.txt_ins_label.setText("my serum")
+    assert data["items"][1]["label"] == "my serum"
+
+
+def test_species_order(qapp):
+    win = MainWindow()
+    combo = win.tab_overview.combo_char_type
+    assert [combo.itemText(i).split(": ")[1] for i in range(3)] == ["Experiment", "Milky", "Dune"]

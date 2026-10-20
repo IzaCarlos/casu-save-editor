@@ -113,7 +113,7 @@ class OverviewTab(QWidget):
 
         char_grid.addWidget(QLabel("Species / Type (character):"), 0, 2)
         self.combo_char_type = QComboBox()
-        self.combo_char_type.addItems(["0: Dune", "1: Experiment", "2: Milky"])
+        self.combo_char_type.addItems(["0: Experiment", "1: Milky", "2: Dune"])
         char_grid.addWidget(self.combo_char_type, 0, 3)
 
         char_grid.addWidget(QLabel("Age:"), 1, 0)
