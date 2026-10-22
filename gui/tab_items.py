@@ -554,8 +554,13 @@ class ItemsTab(QWidget):
 
             target_slot = h_info["slot"]
             target_wear = h_info["wearSlot"]
+            parent_idx = h_info.get("parent_idx")
             for idx, d in enumerate(getattr(self, "dest_list", [])):
-                if d.get("slot") == target_slot and d.get("wearSlot") == target_wear:
+                if (
+                    d.get("slot") == target_slot
+                    and d.get("wearSlot") == target_wear
+                    and d.get("container_idx") == parent_idx
+                ):
                     self.combo_ins_dest.blockSignals(True)
                     self.combo_ins_dest.setCurrentIndex(idx)
                     self.combo_ins_dest.blockSignals(False)
@@ -788,6 +793,7 @@ class ItemsTab(QWidget):
             return
         row = self.table.currentRow()
         items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
         if not (0 <= row < len(items)):
             return
 
@@ -797,8 +803,19 @@ class ItemsTab(QWidget):
             d = dest_list[idx]
             items[row]["slot"] = d["slot"]
             items[row]["wearSlot"] = d["wearSlot"]
+
+            c_idx = d.get("container_idx")
+            if c_idx is not None and row < c_idx:
+                it = items.pop(row)
+                cp = comps.pop(row) if row < len(comps) else {}
+                items.insert(c_idx, it)
+                comps.insert(c_idx, cp)
+                row = c_idx
+
             self._update_container_filter_options()
+            self._update_destination_options()
             self.populate_table()
+            self.table.setCurrentCell(row, 1)
 
     def _on_add_item_selection_changed(self):
         item_id = self.combo_add_item.currentText().strip()
@@ -812,7 +829,7 @@ class ItemsTab(QWidget):
         if "wearSlot" in meta:
             target_wear = meta["wearSlot"]
             for idx, d in enumerate(getattr(self, "dest_list", [])):
-                if d.get("wearSlot") == target_wear and d.get("slot") == -1:
+                if d.get("wearSlot") == target_wear and d.get("slot") == -1 and d.get("container_idx") is None:
                     self.combo_add_dest.setCurrentIndex(idx)
                     break
 

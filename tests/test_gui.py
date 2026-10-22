@@ -133,3 +133,37 @@ def test_species_order(qapp):
     win = MainWindow()
     combo = win.tab_overview.combo_char_type
     assert [combo.itemText(i).split(": ")[1] for i in range(3)] == ["Experiment", "Milky", "Dune"]
+
+
+def test_gui_slot_destinations_and_belt_slots(qapp):
+    win = MainWindow()
+    data = {
+        "items": [
+            {"id": "sickle", "condition": 1.0, "slot": 0, "wearSlot": None},
+        ],
+        "itemComponents": [{}],
+        "limbs": [],
+        "body": {},
+    }
+    win.tab_items.load_data(data)
+    t = win.tab_items
+
+    # destination list contains all 6 slots
+    add_items_text = [t.combo_add_dest.itemText(i) for i in range(t.combo_add_dest.count())]
+    assert "Slot 0 (Right Hand)" in add_items_text
+    assert "Slot 3 (Belt 1)" in add_items_text
+    assert "Slot 4 (Belt 2)" in add_items_text
+    assert "Slot 5 (Belt 3)" in add_items_text
+
+    # select item and change destination to Slot 3 (Belt 1)
+    t.table.setCurrentCell(0, 1)
+    t._on_table_selection_changed()
+
+    belt_idx = t.combo_ins_dest.findText("Slot 3 (Belt 1)")
+    assert belt_idx >= 0
+    t.combo_ins_dest.setCurrentIndex(belt_idx)
+    t._on_ins_dest_changed()
+
+    assert data["items"][0]["slot"] == 3
+    assert data["items"][0]["wearSlot"] is None
+

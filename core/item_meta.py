@@ -21,7 +21,51 @@ BATTERY_ITEM_IDS = {
 }
 
 BATTERY_TYPES = ["", "smallbattery", "mediumbattery", "largebattery"]
-BATTERY_CHARGES = {"smallbattery": 50.0, "mediumbattery": 100.0, "largebattery": 300.0}
+BATTERY_CHARGES = {
+    "smallbattery": 50.0,
+    "mediumbattery": 100.0,
+    "largebattery": 300.0,
+}
+
+SLOT_NAMES = {
+    0: "Slot 0 (Right Hand)",
+    1: "Slot 1 (Left Hand)",
+    2: "Slot 2 (Mouth)",
+    3: "Slot 3 (Belt 1)",
+    4: "Slot 4 (Belt 2)",
+    5: "Slot 5 (Belt 3)",
+}
+
+SLOT_DEFINITIONS = [
+    {"label": "Slot 0 (Right Hand)", "slot": 0, "wearSlot": None},
+    {"label": "Slot 1 (Left Hand)", "slot": 1, "wearSlot": None},
+    {"label": "Slot 2 (Mouth)", "slot": 2, "wearSlot": None},
+    {"label": "Slot 3 (Belt 1)", "slot": 3, "wearSlot": None},
+    {"label": "Slot 4 (Belt 2)", "slot": 4, "wearSlot": None},
+    {"label": "Slot 5 (Belt 3)", "slot": 5, "wearSlot": None},
+]
+
+WEAR_SLOT_DEFINITIONS = [
+    ("Worn: Back", "back"),
+    ("Worn: Belt", "belt"),
+    ("Worn: Torso Front", "torsofront"),
+    ("Worn: Outer Torso", "outertorso"),
+    ("Worn: Torso", "torso"),
+    ("Worn: Head / Hat", "hat"),
+    ("Worn: Face / Mask", "mouth"),
+    ("Worn: Eyes", "eyes"),
+    ("Worn: Balaclava", "balaclava"),
+    ("Worn: Blindfold", "blindfold"),
+    ("Worn: Neck", "neck"),
+    ("Worn: Hands", "hands"),
+    ("Worn: Arms", "arms"),
+    ("Worn: Thigh", "thigh"),
+    ("Worn: Thigh Back", "thighback"),
+    ("Worn: Knees", "knees"),
+    ("Worn: Feet", "feet"),
+    ("Worn: Wraps", "wraps"),
+    ("Worn: Bandolier", "bandolier"),
+]
 
 LIQUID_IDS = [
     "alcohol", "alienblood", "amiodarone", "antibiotics", "antidepressants",
@@ -111,18 +155,19 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
         is_orphan = False
 
         if slot >= 0:
+            slot_name = SLOT_NAMES.get(slot, f"Slot {slot}")
             if slot not in root_slots:
                 root_slots[slot] = (i, item_id, is_cont)
-                loc_label = f"Held Slot {slot}"
+                loc_label = f"Held ({slot_name})"
             else:
                 p_idx, p_name, p_is_cont = root_slots[slot]
                 if p_is_cont:
-                    loc_label = f"Inside {p_name} (Slot {slot})"
+                    loc_label = f"Inside {p_name} ({slot_name})"
                     parent_idx = p_idx
                     parent_name = p_name
                     depth = 1
                 else:
-                    loc_label = f"⚠️ [ORPHAN] Slot {slot} (held item is not a container)"
+                    loc_label = f"⚠️ [ORPHAN] {slot_name} (held item is not a container)"
                     is_orphan = True
         else:
             if wear in root_wears:
@@ -172,9 +217,8 @@ def get_orphaned_indices(items: list[dict]) -> list[int]:
 
 def get_available_destinations(items: list[dict]) -> list[dict]:
     destinations = [
-        {"label": "Hand / Quick Slot 0", "slot": 0, "wearSlot": None},
-        {"label": "Hand / Quick Slot 1", "slot": 1, "wearSlot": None},
-        {"label": "Hand / Quick Slot 2", "slot": 2, "wearSlot": None},
+        {"label": s["label"], "slot": s["slot"], "wearSlot": None}
+        for s in SLOT_DEFINITIONS
     ]
 
     hierarchy = analyze_item_hierarchy(items)
@@ -185,8 +229,9 @@ def get_available_destinations(items: list[dict]) -> list[dict]:
             slot = h["slot"]
             wear = h["wearSlot"]
             if slot >= 0:
+                slot_label = SLOT_NAMES.get(slot, f"Slot {slot}")
                 destinations.append({
-                    "label": f"Inside {name} (Slot {slot})",
+                    "label": f"Inside {name} ({slot_label})",
                     "slot": slot,
                     "wearSlot": None,
                     "container_idx": idx,
@@ -199,19 +244,7 @@ def get_available_destinations(items: list[dict]) -> list[dict]:
                     "container_idx": idx,
                 })
 
-    standard_wears = [
-        ("Worn: Back", "back"),
-        ("Worn: Belt", "belt"),
-        ("Worn: Torso Front", "torsofront"),
-        ("Worn: Head", "hat"),
-        ("Worn: Face", "mouth"),
-        ("Worn: Eyes", "eyes"),
-        ("Worn: Neck", "neck"),
-        ("Worn: Hands", "hands"),
-        ("Worn: Thigh", "thigh"),
-        ("Worn: Feet", "feet"),
-    ]
-    for lbl, wslot in standard_wears:
+    for lbl, wslot in WEAR_SLOT_DEFINITIONS:
         destinations.append({"label": lbl, "slot": -1, "wearSlot": wslot})
 
     return destinations

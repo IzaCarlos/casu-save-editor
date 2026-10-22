@@ -95,3 +95,38 @@ def test_clear_toxins_and_rads():
     assert data["body"]["radiationSickness"] == 0.0
     pk = data["bodyComponents"]["Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"]
     assert pk["opiateAmount"] == 0.0
+
+
+def test_all_six_inventory_slots_and_wear_slots():
+    # empty inventory should list all 6 slots and 19 wear slots
+    dests = get_available_destinations([])
+    slot_dests = [d for d in dests if d["slot"] >= 0]
+    assert len(slot_dests) == 6
+    assert [d["slot"] for d in slot_dests] == [0, 1, 2, 3, 4, 5]
+    assert slot_dests[0]["label"] == "Slot 0 (Right Hand)"
+    assert slot_dests[3]["label"] == "Slot 3 (Belt 1)"
+    assert slot_dests[4]["label"] == "Slot 4 (Belt 2)"
+    assert slot_dests[5]["label"] == "Slot 5 (Belt 3)"
+
+    wear_dests = [d for d in dests if d["wearSlot"] is not None]
+    assert len(wear_dests) == 19
+
+
+def test_slots_3_4_5_container_hierarchy():
+    items = [
+        {"id": "gravbag", "condition": 1.0, "slot": 3, "wearSlot": None},
+        {"id": "smallbattery", "condition": 1.0, "slot": 3, "wearSlot": None},
+        {"id": "trashbag", "condition": 1.0, "slot": 5, "wearSlot": None},
+        {"id": "sickle", "condition": 1.0, "slot": 5, "wearSlot": None},
+    ]
+    hierarchy = analyze_item_hierarchy(items)
+    assert len(hierarchy) == 4
+    assert hierarchy[0]["location_label"] == "Held (Slot 3 (Belt 1))"
+    assert hierarchy[1]["location_label"] == "Inside gravbag (Slot 3 (Belt 1))"
+    assert hierarchy[1]["depth"] == 1
+    assert hierarchy[1]["parent_idx"] == 0
+
+    assert hierarchy[2]["location_label"] == "Held (Slot 5 (Belt 3))"
+    assert hierarchy[3]["location_label"] == "Inside trashbag (Slot 5 (Belt 3))"
+    assert hierarchy[3]["depth"] == 1
+    assert hierarchy[3]["parent_idx"] == 2
