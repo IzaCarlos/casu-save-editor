@@ -1,14 +1,24 @@
 from core.item_meta import (
     is_liquid_container,
     is_battery_item,
+    is_magazine_item,
+    is_gun_item,
     refill_liquid,
     set_liquid_stack,
     get_item_meta,
     get_battery_state,
     set_battery_state,
+    get_magazine_state,
+    set_magazine_state,
+    refill_magazine,
+    get_gun_state,
+    set_gun_state,
+    refill_gun,
     WATER_COMP_KEY,
     BATTERY_COMP_KEY,
     PAINKILLERS_COMP_KEY,
+    AMMO_COMP_KEY,
+    GUN_COMP_KEY,
 )
 
 
@@ -170,6 +180,10 @@ def repair_all_items(data: dict) -> None:
             b_state = get_battery_state(item, comp)
             b_type = b_state["battery_type"] or ("largebattery" if item_id == "gravbag" else "mediumbattery")
             set_battery_state(item, comp, b_type, 100.0)
+        elif is_magazine_item(item_id, comp):
+            refill_magazine(item, comp)
+        elif is_gun_item(item_id, comp):
+            refill_gun(item, comp)
 
 
 def add_item(
@@ -182,6 +196,10 @@ def add_item(
     swatch: int = 0,
     liquid_stack: list[dict] | None = None,
     battery_type: str | None = None,
+    ammo_rounds: int | None = None,
+    has_mag: bool | None = None,
+    rounds_in_mag: int | None = None,
+    round_in_chamber: int = 0,
 ) -> dict:
     meta = get_item_meta(item_id)
     new_item = {
@@ -205,6 +223,25 @@ def add_item(
     elif is_battery_item(item_id):
         b_type = battery_type or ("largebattery" if item_id == "gravbag" else "mediumbattery")
         set_battery_state(new_item, comp, b_type, condition * 100.0)
+    elif is_magazine_item(item_id):
+        refill_magazine(new_item, comp)
+        if ammo_rounds is not None:
+            set_magazine_state(new_item, comp, rounds=ammo_rounds)
+    elif is_gun_item(item_id):
+        refill_gun(new_item, comp)
+        if has_mag is not None or rounds_in_mag is not None or round_in_chamber != 0:
+            gstate = get_gun_state(new_item, comp)
+            hm = has_mag if has_mag is not None else gstate["has_mag"]
+            rm = rounds_in_mag if rounds_in_mag is not None else gstate["rounds_in_mag"]
+            set_gun_state(
+                new_item,
+                comp,
+                has_mag=hm,
+                rounds_in_mag=rm,
+                round_in_chamber=round_in_chamber,
+                safe=False,
+                racked=True,
+            )
 
     data.setdefault("items", []).append(new_item)
     data.setdefault("itemComponents", []).append(comp)

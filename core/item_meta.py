@@ -87,6 +87,70 @@ LIQUID_IDS = [
 WATER_COMP_KEY = "WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 BATTERY_COMP_KEY = "BatteryItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 PAINKILLERS_COMP_KEY = "Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+AMMO_COMP_KEY = "AmmoScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+GUN_COMP_KEY = "GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+
+MAGAZINE_DATA = {
+    "smallmagazine": {
+        "ammoType": 0,
+        "roundItem": "9mmround",
+        "maxRounds": 17,
+        "label": "9mm Pistol Mag",
+    },
+    "riflemagazine": {
+        "ammoType": 1,
+        "roundItem": "556round",
+        "maxRounds": 30,
+        "label": "5.56 Rifle Mag",
+    },
+    "boxof12gauge": {
+        "ammoType": 2,
+        "roundItem": "12gauge",
+        "maxRounds": 16,
+        "label": "12 Gauge Box",
+    },
+}
+
+GUN_DATA = {
+    "pistol": {
+        "ammoType": 0,
+        "feedType": "Mag",
+        "magItem": "smallmagazine",
+        "roundItem": "9mmround",
+        "magCapacity": 17,
+        "defaultRacked": True,
+    },
+    "rifle": {
+        "ammoType": 1,
+        "feedType": "Mag",
+        "magItem": "riflemagazine",
+        "roundItem": "556round",
+        "magCapacity": 30,
+        "defaultRacked": True,
+    },
+    "makeshiftrifle": {
+        "ammoType": 0,
+        "feedType": "Mag",
+        "magItem": "smallmagazine",
+        "roundItem": "9mmround",
+        "magCapacity": 17,
+        "defaultRacked": False,
+    },
+    "shotgun": {
+        "ammoType": 2,
+        "feedType": "Direct",
+        "magItem": None,
+        "roundItem": "12gauge",
+        "magCapacity": 6,
+        "defaultRacked": True,
+    },
+}
+
+CHAMBER_STATES = {
+    0: "Live Round",
+    1: "Spent Casing",
+    2: "Empty Chamber",
+}
 
 
 def get_item_meta(item_id: str) -> dict:
@@ -353,3 +417,161 @@ def set_battery_state(item: dict, comp_dict: dict, battery_type: str, charge_pct
         "batteryWasFavourited": False,
     })
     item["condition"] = max(0.0, min(1.0, float(charge_pct) / 100.0))
+
+
+def is_magazine_item(item_id: str, comp_dict: dict | None = None) -> bool:
+    if item_id in MAGAZINE_DATA:
+        return True
+    if comp_dict and AMMO_COMP_KEY in comp_dict:
+        return True
+    return False
+
+
+def is_gun_item(item_id: str, comp_dict: dict | None = None) -> bool:
+    if item_id in GUN_DATA:
+        return True
+    if comp_dict and GUN_COMP_KEY in comp_dict:
+        return True
+    return False
+
+
+def get_magazine_state(item: dict, comp_dict: dict | None) -> dict:
+    item_id = item.get("id", "")
+    if not is_magazine_item(item_id, comp_dict):
+        return {"is_mag": False, "rounds": 0, "max_rounds": 0, "round_item": "", "label": ""}
+
+    m_info = MAGAZINE_DATA.get(item_id, {"maxRounds": 30, "roundItem": "round", "label": item_id})
+    max_r = m_info["maxRounds"]
+    rounds = max_r
+
+    if comp_dict and AMMO_COMP_KEY in comp_dict:
+        a_data = comp_dict[AMMO_COMP_KEY]
+        max_r = int(a_data.get("maxRounds", max_r))
+        rounds = int(a_data.get("rounds", max_r))
+
+    return {
+        "is_mag": True,
+        "rounds": rounds,
+        "max_rounds": max_r,
+        "round_item": m_info["roundItem"],
+        "label": m_info.get("label", item_id),
+    }
+
+
+def set_magazine_state(item: dict, comp_dict: dict, rounds: int, max_rounds: int | None = None) -> None:
+    item_id = item.get("id", "")
+    m_info = MAGAZINE_DATA.get(item_id, {"maxRounds": 30})
+    if max_rounds is None:
+        max_rounds = m_info["maxRounds"]
+    rounds = max(0, min(max_rounds, int(rounds)))
+    if AMMO_COMP_KEY not in comp_dict:
+        comp_dict[AMMO_COMP_KEY] = {}
+    comp_dict[AMMO_COMP_KEY].update({
+        "maxRounds": max_rounds,
+        "rounds": rounds,
+    })
+
+
+def refill_magazine(item: dict, comp_dict: dict) -> None:
+    state = get_magazine_state(item, comp_dict)
+    set_magazine_state(item, comp_dict, rounds=state["max_rounds"], max_rounds=state["max_rounds"])
+
+
+def get_gun_state(item: dict, comp_dict: dict | None) -> dict:
+    item_id = item.get("id", "")
+    if not is_gun_item(item_id, comp_dict):
+        return {
+            "is_gun": False,
+            "has_mag": False,
+            "rounds_in_mag": 0,
+            "mag_capacity": 0,
+            "feed_type": "Direct",
+            "round_in_chamber": 2,
+            "safe": False,
+            "racked": True,
+            "round_item": "",
+            "mag_item": None,
+        }
+
+    g_info = GUN_DATA.get(item_id, {
+        "feedType": "Mag",
+        "magCapacity": 30,
+        "defaultRacked": True,
+        "roundItem": "round",
+        "magItem": "mag",
+    })
+    feed_type = g_info["feedType"]
+    has_mag = (feed_type == "Mag")
+    rounds_in_mag = g_info["magCapacity"]
+    mag_capacity = g_info["magCapacity"]
+    round_in_chamber = 0
+    safe = False
+    racked = g_info.get("defaultRacked", True)
+
+    if comp_dict and GUN_COMP_KEY in comp_dict:
+        g_data = comp_dict[GUN_COMP_KEY]
+        has_mag = bool(g_data.get("hasMag", has_mag))
+        rounds_in_mag = int(g_data.get("roundsInMag", rounds_in_mag))
+        mag_capacity = int(g_data.get("magCapacity", mag_capacity))
+        round_in_chamber = int(g_data.get("roundInChamber", round_in_chamber))
+        safe = bool(g_data.get("safe", safe))
+        racked = bool(g_data.get("racked", racked))
+
+    return {
+        "is_gun": True,
+        "feed_type": feed_type,
+        "has_mag": has_mag,
+        "rounds_in_mag": rounds_in_mag,
+        "mag_capacity": mag_capacity,
+        "round_in_chamber": round_in_chamber,
+        "safe": safe,
+        "racked": racked,
+        "round_item": g_info.get("roundItem", ""),
+        "mag_item": g_info.get("magItem"),
+    }
+
+
+def set_gun_state(
+    item: dict,
+    comp_dict: dict,
+    has_mag: bool,
+    rounds_in_mag: int,
+    round_in_chamber: int = 0,
+    safe: bool = False,
+    racked: bool = True,
+    mag_capacity: int | None = None,
+) -> None:
+    item_id = item.get("id", "")
+    g_info = GUN_DATA.get(item_id, {"magCapacity": 30})
+    if mag_capacity is None:
+        mag_capacity = g_info.get("magCapacity", 30)
+    rounds_in_mag = max(0, min(mag_capacity, int(rounds_in_mag)))
+    if GUN_COMP_KEY not in comp_dict:
+        comp_dict[GUN_COMP_KEY] = {
+            "lastRacked": racked,
+            "triggerPressed": False,
+            "firingPinStruck": False,
+        }
+    comp_dict[GUN_COMP_KEY].update({
+        "hasMag": bool(has_mag),
+        "roundsInMag": rounds_in_mag,
+        "magCapacity": mag_capacity,
+        "roundInChamber": int(round_in_chamber),
+        "safe": bool(safe),
+        "racked": bool(racked),
+    })
+
+
+def refill_gun(item: dict, comp_dict: dict) -> None:
+    gstate = get_gun_state(item, comp_dict)
+    has_mag = (gstate["feed_type"] == "Mag")
+    set_gun_state(
+        item,
+        comp_dict,
+        has_mag=has_mag,
+        rounds_in_mag=gstate["mag_capacity"],
+        round_in_chamber=0,
+        safe=False,
+        racked=True,
+    )
+    item["condition"] = 1.0

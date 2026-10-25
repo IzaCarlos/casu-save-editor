@@ -27,6 +27,9 @@ from core.item_meta import (
     LIQUID_IDS,
     BATTERY_TYPES,
     BATTERY_CHARGES,
+    MAGAZINE_DATA,
+    GUN_DATA,
+    CHAMBER_STATES,
     analyze_item_hierarchy,
     get_container_children,
     get_orphaned_indices,
@@ -36,10 +39,18 @@ from core.item_meta import (
     refill_liquid,
     get_battery_state,
     set_battery_state,
+    get_magazine_state,
+    set_magazine_state,
+    refill_magazine,
+    get_gun_state,
+    set_gun_state,
+    refill_gun,
     calculate_item_weight,
     get_item_meta,
     is_liquid_container,
     is_battery_item,
+    is_magazine_item,
+    is_gun_item,
 )
 from core.modifier import repair_all_items, add_item, remove_item
 
@@ -219,6 +230,80 @@ class ItemsTab(QWidget):
 
         inspect_layout.addWidget(self.frame_ins_battery)
 
+        # Magazine Ammo Controls in Inspector
+        self.frame_ins_mag = QFrame()
+        mag_layout = QHBoxLayout(self.frame_ins_mag)
+        mag_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.lbl_ins_mag_info = QLabel("Ammo Rounds:")
+        mag_layout.addWidget(self.lbl_ins_mag_info)
+
+        self.spin_ins_mag_rounds = QSpinBox()
+        self.spin_ins_mag_rounds.setRange(0, 100)
+        self.spin_ins_mag_rounds.valueChanged.connect(self._on_ins_mag_rounds_edited)
+        mag_layout.addWidget(self.spin_ins_mag_rounds)
+
+        self.btn_ins_mag_refill = QPushButton("Refill (Max)")
+        self.btn_ins_mag_refill.clicked.connect(self._on_ins_mag_refill)
+        mag_layout.addWidget(self.btn_ins_mag_refill)
+
+        self.btn_ins_mag_empty = QPushButton("Empty")
+        self.btn_ins_mag_empty.clicked.connect(self._on_ins_mag_empty)
+        mag_layout.addWidget(self.btn_ins_mag_empty)
+        mag_layout.addStretch()
+
+        inspect_layout.addWidget(self.frame_ins_mag)
+
+        # Weapon / Firearm Controls in Inspector
+        self.frame_ins_gun = QFrame()
+        gun_vlayout = QVBoxLayout(self.frame_ins_gun)
+        gun_vlayout.setContentsMargins(0, 0, 0, 0)
+        gun_vlayout.setSpacing(4)
+
+        # Gun Row 1: Magazine / Feed
+        gun_row1 = QHBoxLayout()
+        self.chk_ins_gun_has_mag = QCheckBox("Magazine Inserted")
+        self.chk_ins_gun_has_mag.stateChanged.connect(self._on_ins_gun_has_mag_toggled)
+        gun_row1.addWidget(self.chk_ins_gun_has_mag)
+
+        self.lbl_ins_gun_mag_rounds = QLabel("Rounds in Mag:")
+        gun_row1.addWidget(self.lbl_ins_gun_mag_rounds)
+
+        self.spin_ins_gun_mag_rounds = QSpinBox()
+        self.spin_ins_gun_mag_rounds.setRange(0, 100)
+        self.spin_ins_gun_mag_rounds.valueChanged.connect(self._on_ins_gun_mag_rounds_edited)
+        gun_row1.addWidget(self.spin_ins_gun_mag_rounds)
+
+        self.btn_ins_gun_refill_mag = QPushButton("Load / Refill Mag")
+        self.btn_ins_gun_refill_mag.clicked.connect(self._on_ins_gun_refill_mag)
+        gun_row1.addWidget(self.btn_ins_gun_refill_mag)
+
+        self.btn_ins_gun_eject_mag = QPushButton("Eject Mag")
+        self.btn_ins_gun_eject_mag.clicked.connect(self._on_ins_gun_eject_mag)
+        gun_row1.addWidget(self.btn_ins_gun_eject_mag)
+        gun_row1.addStretch()
+        gun_vlayout.addLayout(gun_row1)
+
+        # Gun Row 2: Chamber & Action
+        gun_row2 = QHBoxLayout()
+        gun_row2.addWidget(QLabel("Chamber:"))
+        self.combo_ins_gun_chamber = QComboBox()
+        self.combo_ins_gun_chamber.addItems(["Live Round", "Spent Casing", "Empty Chamber"])
+        self.combo_ins_gun_chamber.currentIndexChanged.connect(self._on_ins_gun_chamber_changed)
+        gun_row2.addWidget(self.combo_ins_gun_chamber)
+
+        self.chk_ins_gun_racked = QCheckBox("Slide / Bolt Racked")
+        self.chk_ins_gun_racked.stateChanged.connect(self._on_ins_gun_racked_changed)
+        gun_row2.addWidget(self.chk_ins_gun_racked)
+
+        self.chk_ins_gun_safe = QCheckBox("Safety Engaged")
+        self.chk_ins_gun_safe.stateChanged.connect(self._on_ins_gun_safe_changed)
+        gun_row2.addWidget(self.chk_ins_gun_safe)
+        gun_row2.addStretch()
+        gun_vlayout.addLayout(gun_row2)
+
+        inspect_layout.addWidget(self.frame_ins_gun)
+
         # Standard Condition Controls in Inspector
         self.frame_ins_cond = QFrame()
         cond_layout = QHBoxLayout(self.frame_ins_cond)
@@ -252,7 +337,14 @@ class ItemsTab(QWidget):
         inspect_layout.addStretch()
 
         # start in the empty state
-        for f in (self.frame_ins_liquid, self.frame_ins_battery, self.frame_ins_cond, self.frame_ins_common):
+        for f in (
+            self.frame_ins_liquid,
+            self.frame_ins_battery,
+            self.frame_ins_mag,
+            self.frame_ins_gun,
+            self.frame_ins_cond,
+            self.frame_ins_common,
+        ):
             f.setVisible(False)
         self.combo_ins_dest.setEnabled(False)
 
@@ -378,6 +470,36 @@ class ItemsTab(QWidget):
             if item_id == "gravbag" and ch_pct <= 0.5:
                 return f"Battery: {btype} ({ch_pct:.1f}%) ⚠️ EXPLOSIVE!", "#ff5555"
             return f"Battery: {btype} ({ch_pct:.1f}%)", "#8be9fd"
+
+        if is_magazine_item(item_id, comp):
+            mstate = get_magazine_state(item, comp)
+            r = mstate["rounds"]
+            mr = mstate["max_rounds"]
+            ri = mstate["round_item"]
+            if r <= 0:
+                return f"Ammo: EMPTY (0 / {mr})", "#ff5555"
+            color = "#50fa7b" if r == mr else "#ffb86c"
+            return f"Ammo: {r} / {mr} ({ri})", color
+
+        if is_gun_item(item_id, comp):
+            gstate = get_gun_state(item, comp)
+            ch_names = {0: "Live", 1: "Spent", 2: "Empty"}
+            ch_str = ch_names.get(gstate["round_in_chamber"], "Empty")
+            cond_str = f"Dur: {float(item.get('condition', 1.0)) * 100.0:.0f}%"
+
+            if gstate["feed_type"] == "Mag":
+                if gstate["has_mag"]:
+                    rm = gstate["rounds_in_mag"]
+                    mc = gstate["mag_capacity"]
+                    color = "#50fa7b" if rm > 0 else "#ffb86c"
+                    return f"Mag: {rm}/{mc} | Ch: {ch_str} | {cond_str}", color
+                else:
+                    return f"No Mag | Ch: {ch_str} | {cond_str}", "#bd93f9"
+            else:
+                rm = gstate["rounds_in_mag"]
+                mc = gstate["mag_capacity"]
+                color = "#50fa7b" if rm > 0 else "#ffb86c"
+                return f"Tube: {rm}/{mc} | Ch: {ch_str} | {cond_str}", color
 
         cond_pct = float(item.get("condition", 1.0)) * 100.0
         return f"{cond_pct:.1f}%", "#f8f8f2"
@@ -528,7 +650,14 @@ class ItemsTab(QWidget):
         if not (0 <= row < len(items)):
             self.lbl_ins_item.setText("- None -")
             self.lbl_ins_orphan_warn.setVisible(False)
-            for f in (self.frame_ins_liquid, self.frame_ins_battery, self.frame_ins_cond, self.frame_ins_common):
+            for f in (
+                self.frame_ins_liquid,
+                self.frame_ins_battery,
+                self.frame_ins_mag,
+                self.frame_ins_gun,
+                self.frame_ins_cond,
+                self.frame_ins_common,
+            ):
                 f.setVisible(False)
             self.lbl_ins_placeholder.setVisible(True)
             self.combo_ins_dest.setEnabled(False)
@@ -568,9 +697,13 @@ class ItemsTab(QWidget):
 
         is_liq = is_liquid_container(item_id, comp)
         is_bat = is_battery_item(item_id, comp)
+        is_mag = is_magazine_item(item_id, comp)
+        is_gun = is_gun_item(item_id, comp)
 
         self.frame_ins_liquid.setVisible(is_liq)
         self.frame_ins_battery.setVisible(is_bat)
+        self.frame_ins_mag.setVisible(is_mag)
+        self.frame_ins_gun.setVisible(is_gun)
         self.frame_ins_cond.setVisible(not is_liq and not is_bat)
         self.frame_ins_common.setVisible(True)
         self.lbl_ins_placeholder.setVisible(False)
@@ -601,6 +734,50 @@ class ItemsTab(QWidget):
                 self.lbl_ins_bat_warn.setText("⚠️ DANGER: Empty grav bag explodes!")
             else:
                 self.lbl_ins_bat_warn.setText("")
+
+        if is_mag:
+            mstate = get_magazine_state(item, comp)
+            self.lbl_ins_mag_info.setText(f"Rounds ({mstate['round_item']}):")
+            self.spin_ins_mag_rounds.blockSignals(True)
+            self.spin_ins_mag_rounds.setRange(0, mstate["max_rounds"])
+            self.spin_ins_mag_rounds.setValue(mstate["rounds"])
+            self.spin_ins_mag_rounds.blockSignals(False)
+
+        if is_gun:
+            gstate = get_gun_state(item, comp)
+            is_direct = (gstate["feed_type"] == "Direct")
+            self.chk_ins_gun_has_mag.setVisible(not is_direct)
+            self.btn_ins_gun_eject_mag.setVisible(not is_direct)
+
+            if is_direct:
+                self.lbl_ins_gun_mag_rounds.setText(f"Rounds in Tube ({gstate['round_item']}):")
+                self.btn_ins_gun_refill_mag.setText("Refill Tube")
+                self.spin_ins_gun_mag_rounds.setEnabled(True)
+            else:
+                self.lbl_ins_gun_mag_rounds.setText(f"Rounds in Mag ({gstate['round_item']}):")
+                self.btn_ins_gun_refill_mag.setText("Load / Refill Mag")
+                self.spin_ins_gun_mag_rounds.setEnabled(gstate["has_mag"])
+
+            self.chk_ins_gun_has_mag.blockSignals(True)
+            self.chk_ins_gun_has_mag.setChecked(gstate["has_mag"])
+            self.chk_ins_gun_has_mag.blockSignals(False)
+
+            self.spin_ins_gun_mag_rounds.blockSignals(True)
+            self.spin_ins_gun_mag_rounds.setRange(0, gstate["mag_capacity"])
+            self.spin_ins_gun_mag_rounds.setValue(gstate["rounds_in_mag"])
+            self.spin_ins_gun_mag_rounds.blockSignals(False)
+
+            self.combo_ins_gun_chamber.blockSignals(True)
+            self.combo_ins_gun_chamber.setCurrentIndex(max(0, min(2, gstate["round_in_chamber"])))
+            self.combo_ins_gun_chamber.blockSignals(False)
+
+            self.chk_ins_gun_racked.blockSignals(True)
+            self.chk_ins_gun_racked.setChecked(gstate["racked"])
+            self.chk_ins_gun_racked.blockSignals(False)
+
+            self.chk_ins_gun_safe.blockSignals(True)
+            self.chk_ins_gun_safe.setChecked(gstate["safe"])
+            self.chk_ins_gun_safe.blockSignals(False)
 
         if not is_liq and not is_bat:
             self.spin_ins_cond.blockSignals(True)
@@ -756,6 +933,220 @@ class ItemsTab(QWidget):
         self.spin_ins_bat_charge.setValue(100.0)
         self._on_ins_battery_changed()
 
+    def _on_ins_mag_rounds_edited(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        set_magazine_state(items[row], comps[row], rounds=self.spin_ins_mag_rounds.value())
+        self._update_single_row_display(row)
+
+    def _on_ins_mag_refill(self):
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if 0 <= row < len(items):
+            refill_magazine(items[row], comps[row])
+            mstate = get_magazine_state(items[row], comps[row])
+            self.spin_ins_mag_rounds.blockSignals(True)
+            self.spin_ins_mag_rounds.setValue(mstate["rounds"])
+            self.spin_ins_mag_rounds.blockSignals(False)
+            self._update_single_row_display(row)
+
+    def _on_ins_mag_empty(self):
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if 0 <= row < len(items):
+            set_magazine_state(items[row], comps[row], rounds=0)
+            self.spin_ins_mag_rounds.blockSignals(True)
+            self.spin_ins_mag_rounds.setValue(0)
+            self.spin_ins_mag_rounds.blockSignals(False)
+            self._update_single_row_display(row)
+
+    def _on_ins_gun_has_mag_toggled(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        has_mag = self.chk_ins_gun_has_mag.isChecked()
+        self.spin_ins_gun_mag_rounds.setEnabled(has_mag)
+        gstate = get_gun_state(items[row], comps[row])
+        rounds = gstate["rounds_in_mag"]
+        if not has_mag:
+            rounds = 0
+            self.spin_ins_gun_mag_rounds.blockSignals(True)
+            self.spin_ins_gun_mag_rounds.setValue(0)
+            self.spin_ins_gun_mag_rounds.blockSignals(False)
+        elif rounds == 0:
+            rounds = gstate["mag_capacity"]
+            self.spin_ins_gun_mag_rounds.blockSignals(True)
+            self.spin_ins_gun_mag_rounds.setValue(rounds)
+            self.spin_ins_gun_mag_rounds.blockSignals(False)
+
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=has_mag,
+            rounds_in_mag=rounds,
+            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
+    def _on_ins_gun_mag_rounds_edited(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        gstate = get_gun_state(items[row], comps[row])
+        is_direct = (gstate["feed_type"] == "Direct")
+        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
+        rounds = self.spin_ins_gun_mag_rounds.value()
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=has_mag,
+            rounds_in_mag=rounds,
+            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
+    def _on_ins_gun_refill_mag(self):
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        gstate = get_gun_state(items[row], comps[row])
+        has_mag = True
+        rounds = gstate["mag_capacity"]
+
+        self.chk_ins_gun_has_mag.blockSignals(True)
+        self.chk_ins_gun_has_mag.setChecked(True)
+        self.chk_ins_gun_has_mag.blockSignals(False)
+
+        self.spin_ins_gun_mag_rounds.setEnabled(True)
+        self.spin_ins_gun_mag_rounds.blockSignals(True)
+        self.spin_ins_gun_mag_rounds.setValue(rounds)
+        self.spin_ins_gun_mag_rounds.blockSignals(False)
+
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=has_mag,
+            rounds_in_mag=rounds,
+            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
+    def _on_ins_gun_eject_mag(self):
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        self.chk_ins_gun_has_mag.blockSignals(True)
+        self.chk_ins_gun_has_mag.setChecked(False)
+        self.chk_ins_gun_has_mag.blockSignals(False)
+
+        self.spin_ins_gun_mag_rounds.setEnabled(False)
+        self.spin_ins_gun_mag_rounds.blockSignals(True)
+        self.spin_ins_gun_mag_rounds.setValue(0)
+        self.spin_ins_gun_mag_rounds.blockSignals(False)
+
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=False,
+            rounds_in_mag=0,
+            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
+    def _on_ins_gun_chamber_changed(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        gstate = get_gun_state(items[row], comps[row])
+        is_direct = (gstate["feed_type"] == "Direct")
+        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
+        ch_idx = self.combo_ins_gun_chamber.currentIndex()
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=has_mag,
+            rounds_in_mag=self.spin_ins_gun_mag_rounds.value(),
+            round_in_chamber=ch_idx,
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
+    def _on_ins_gun_racked_changed(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        gstate = get_gun_state(items[row], comps[row])
+        is_direct = (gstate["feed_type"] == "Direct")
+        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=has_mag,
+            rounds_in_mag=self.spin_ins_gun_mag_rounds.value(),
+            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
+    def _on_ins_gun_safe_changed(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        comps = self.data.get("itemComponents", [])
+        if not (0 <= row < len(items)):
+            return
+        gstate = get_gun_state(items[row], comps[row])
+        is_direct = (gstate["feed_type"] == "Direct")
+        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=has_mag,
+            rounds_in_mag=self.spin_ins_gun_mag_rounds.value(),
+            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
     def _on_ins_cond_edited(self):
         if self._is_updating or not self.data:
             return
@@ -825,6 +1216,8 @@ class ItemsTab(QWidget):
         meta = get_item_meta(item_id)
         is_liq = is_liquid_container(item_id)
         is_bat = is_battery_item(item_id)
+        is_mag = is_magazine_item(item_id)
+        is_gun = is_gun_item(item_id)
 
         if "wearSlot" in meta:
             target_wear = meta["wearSlot"]
@@ -850,6 +1243,27 @@ class ItemsTab(QWidget):
             self.spin_add_cond.setValue(100.0)
             b_type = "largebattery" if item_id == "gravbag" else "mediumbattery"
             self.lbl_add_preview.setText(f"Preset: {b_type} (100% Charge)")
+            self.lbl_add_preview.setVisible(True)
+        elif is_mag:
+            self.lbl_add_stat.setText("Ammo:")
+            self.spin_add_cond.setVisible(True)
+            self.spin_add_cond.setValue(100.0)
+            m_info = MAGAZINE_DATA.get(item_id, {})
+            max_r = m_info.get("maxRounds", 30)
+            ri = m_info.get("roundItem", "ammo")
+            self.lbl_add_preview.setText(f"Preset: {max_r} rounds ({ri})")
+            self.lbl_add_preview.setVisible(True)
+        elif is_gun:
+            self.lbl_add_stat.setText("Durability (%):")
+            self.spin_add_cond.setVisible(True)
+            self.spin_add_cond.setValue(100.0)
+            g_info = GUN_DATA.get(item_id, {})
+            mc = g_info.get("magCapacity", 30)
+            ri = g_info.get("roundItem", "round")
+            if g_info.get("feedType") == "Direct":
+                self.lbl_add_preview.setText(f"Preset: Full Tube ({mc} {ri}) + Chambered Live Round")
+            else:
+                self.lbl_add_preview.setText(f"Preset: Loaded Mag ({mc} {ri}) + Chambered Live Round")
             self.lbl_add_preview.setVisible(True)
         else:
             self.lbl_add_stat.setText("Condition (%):")
@@ -879,6 +1293,8 @@ class ItemsTab(QWidget):
         meta = get_item_meta(item_id)
         is_liq = is_liquid_container(item_id)
         is_bat = is_battery_item(item_id)
+        is_mag = is_magazine_item(item_id)
+        is_gun = is_gun_item(item_id)
 
         if is_liq:
             add_item(self.data, item_id, condition=1.0, slot=slot, wear_slot=wear_slot)
@@ -928,6 +1344,32 @@ class ItemsTab(QWidget):
                     label=orig.get("label", ""),
                     swatch=orig.get("swatch", 0),
                     battery_type=bstate["battery_type"],
+                )
+            elif is_magazine_item(item_id, orig_comp):
+                mstate = get_magazine_state(orig, orig_comp)
+                add_item(
+                    self.data,
+                    item_id=item_id,
+                    condition=orig.get("condition", 1.0),
+                    slot=orig.get("slot", 0),
+                    wear_slot=orig.get("wearSlot"),
+                    label=orig.get("label", ""),
+                    swatch=orig.get("swatch", 0),
+                    ammo_rounds=mstate["rounds"],
+                )
+            elif is_gun_item(item_id, orig_comp):
+                gstate = get_gun_state(orig, orig_comp)
+                add_item(
+                    self.data,
+                    item_id=item_id,
+                    condition=orig.get("condition", 1.0),
+                    slot=orig.get("slot", 0),
+                    wear_slot=orig.get("wearSlot"),
+                    label=orig.get("label", ""),
+                    swatch=orig.get("swatch", 0),
+                    has_mag=gstate["has_mag"],
+                    rounds_in_mag=gstate["rounds_in_mag"],
+                    round_in_chamber=gstate["round_in_chamber"],
                 )
             else:
                 add_item(

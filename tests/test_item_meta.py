@@ -130,3 +130,116 @@ def test_slots_3_4_5_container_hierarchy():
     assert hierarchy[3]["location_label"] == "Inside trashbag (Slot 5 (Belt 3))"
     assert hierarchy[3]["depth"] == 1
     assert hierarchy[3]["parent_idx"] == 2
+
+
+def test_magazine_and_rifle_mag():
+    from core.item_meta import (
+        is_magazine_item,
+        get_magazine_state,
+        set_magazine_state,
+        refill_magazine,
+    )
+
+    assert is_magazine_item("riflemagazine") is True
+    assert is_magazine_item("smallmagazine") is True
+    assert is_magazine_item("boxof12gauge") is True
+    assert is_magazine_item("splint") is False
+
+    item = {"id": "riflemagazine", "condition": 1.0}
+    comp = {}
+    mstate = get_magazine_state(item, comp)
+    assert mstate["is_mag"] is True
+    assert mstate["max_rounds"] == 30
+    assert mstate["rounds"] == 30
+    assert mstate["round_item"] == "556round"
+
+    # set partial rounds
+    set_magazine_state(item, comp, rounds=15)
+    mstate = get_magazine_state(item, comp)
+    assert mstate["rounds"] == 15
+
+    # empty
+    set_magazine_state(item, comp, rounds=0)
+    assert get_magazine_state(item, comp)["rounds"] == 0
+
+    # refill
+    refill_magazine(item, comp)
+    assert get_magazine_state(item, comp)["rounds"] == 30
+
+
+def test_weapon_has_mag_and_chamber():
+    from core.item_meta import (
+        is_gun_item,
+        get_gun_state,
+        set_gun_state,
+        refill_gun,
+    )
+
+    assert is_gun_item("rifle") is True
+    assert is_gun_item("pistol") is True
+    assert is_gun_item("shotgun") is True
+    assert is_gun_item("makeshiftrifle") is True
+    assert is_gun_item("sickle") is False
+
+    # rifle defaults to loaded mag (30 rounds) and live chamber
+    r_item = {"id": "rifle", "condition": 0.8}
+    r_comp = {}
+    gstate = get_gun_state(r_item, r_comp)
+    assert gstate["is_gun"] is True
+    assert gstate["has_mag"] is True
+    assert gstate["rounds_in_mag"] == 30
+    assert gstate["mag_capacity"] == 30
+    assert gstate["round_in_chamber"] == 0  # 0: Live Round
+    assert gstate["racked"] is True
+    assert gstate["safe"] is False
+
+    # eject mag
+    set_gun_state(r_item, r_comp, has_mag=False, rounds_in_mag=0, round_in_chamber=1)
+    gstate = get_gun_state(r_item, r_comp)
+    assert gstate["has_mag"] is False
+    assert gstate["rounds_in_mag"] == 0
+    assert gstate["round_in_chamber"] == 1  # 1: Spent Casing
+
+    # refill weapon
+    refill_gun(r_item, r_comp)
+    gstate = get_gun_state(r_item, r_comp)
+    assert gstate["has_mag"] is True
+    assert gstate["rounds_in_mag"] == 30
+    assert gstate["round_in_chamber"] == 0
+    assert r_item["condition"] == 1.0
+
+
+def test_repair_all_restores_guns_and_mags():
+    data = {
+        "items": [
+            {"id": "riflemagazine", "condition": 0.5, "slot": 0, "wearSlot": None},
+            {"id": "rifle", "condition": 0.4, "slot": 1, "wearSlot": None},
+            {"id": "shotgun", "condition": 0.2, "slot": 2, "wearSlot": None},
+        ],
+        "itemComponents": [
+            {"AmmoScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null": {"rounds": 5, "maxRounds": 30}},
+            {"GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null": {"hasMag": False, "roundsInMag": 0, "magCapacity": 30, "roundInChamber": 2}},
+            {"GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null": {"hasMag": False, "roundsInMag": 1, "magCapacity": 6, "roundInChamber": 2}},
+        ],
+    }
+    repair_all_items(data)
+
+    from core.item_meta import get_magazine_state, get_gun_state
+
+    # magazine is now full
+    mstate = get_magazine_state(data["items"][0], data["itemComponents"][0])
+    assert mstate["rounds"] == 30
+
+    # rifle has mag loaded, 30 rounds, and chambered live round
+    rstate = get_gun_state(data["items"][1], data["itemComponents"][1])
+    assert rstate["has_mag"] is True
+    assert rstate["rounds_in_mag"] == 30
+    assert rstate["round_in_chamber"] == 0
+    assert data["items"][1]["condition"] == 1.0
+
+    # shotgun has full tube (6 rounds) and live round in chamber
+    sstate = get_gun_state(data["items"][2], data["itemComponents"][2])
+    assert sstate["rounds_in_mag"] == 6
+    assert sstate["round_in_chamber"] == 0
+    assert data["items"][2]["condition"] == 1.0
+

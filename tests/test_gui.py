@@ -112,7 +112,13 @@ def test_inspector_shows_only_relevant_editor(qapp):
     t.table.setCurrentCell(-1, -1)
     t._on_table_selection_changed()
     assert not t.lbl_ins_placeholder.isHidden()
-    assert t.frame_ins_liquid.isHidden() and t.frame_ins_battery.isHidden() and t.frame_ins_cond.isHidden()
+    assert (
+        t.frame_ins_liquid.isHidden()
+        and t.frame_ins_battery.isHidden()
+        and t.frame_ins_mag.isHidden()
+        and t.frame_ins_gun.isHidden()
+        and t.frame_ins_cond.isHidden()
+    )
 
     # plain item: condition + label row
     t.table.setCurrentCell(0, 1)
@@ -166,4 +172,83 @@ def test_gui_slot_destinations_and_belt_slots(qapp):
 
     assert data["items"][0]["slot"] == 3
     assert data["items"][0]["wearSlot"] is None
+
+
+def test_gui_magazines_and_guns_inspector(qapp):
+    win = MainWindow()
+    ammo_key = "AmmoScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+    gun_key = "GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+
+    data = {
+        "items": [
+            {"id": "riflemagazine", "condition": 1.0, "slot": 0, "wearSlot": None, "label": "", "favourited": False},
+            {"id": "rifle", "condition": 1.0, "slot": 1, "wearSlot": None, "label": "", "favourited": False},
+            {"id": "shotgun", "condition": 1.0, "slot": 2, "wearSlot": None, "label": "", "favourited": False},
+        ],
+        "itemComponents": [
+            {ammo_key: {"rounds": 30, "maxRounds": 30}},
+            {gun_key: {"hasMag": True, "roundsInMag": 30, "magCapacity": 30, "roundInChamber": 0, "racked": True, "safe": False}},
+            {gun_key: {"hasMag": False, "roundsInMag": 6, "magCapacity": 6, "roundInChamber": 0, "racked": True, "safe": False}},
+        ],
+        "limbs": [],
+        "body": {},
+    }
+    win.tab_items.load_data(data)
+    t = win.tab_items
+
+    # 1. Magazine display and editing
+    mag_stat = t.table.item(0, 3).text()
+    assert "Ammo: 30 / 30" in mag_stat
+
+    t.table.setCurrentCell(0, 1)
+    t._on_table_selection_changed()
+    assert not t.frame_ins_mag.isHidden()
+    assert t.frame_ins_gun.isHidden()
+    assert t.frame_ins_liquid.isHidden()
+
+    # set magazine to 10 rounds
+    t.spin_ins_mag_rounds.setValue(10)
+    assert "Ammo: 10 / 30" in t.table.item(0, 3).text()
+    assert data["itemComponents"][0][ammo_key]["rounds"] == 10
+
+    # refill magazine
+    t._on_ins_mag_refill()
+    assert "Ammo: 30 / 30" in t.table.item(0, 3).text()
+    assert data["itemComponents"][0][ammo_key]["rounds"] == 30
+
+    # 2. Rifle (detachable mag) display and editing
+    rifle_stat = t.table.item(1, 3).text()
+    assert "Mag: 30/30" in rifle_stat
+    assert "Ch: Live" in rifle_stat
+
+    t.table.setCurrentCell(1, 1)
+    t._on_table_selection_changed()
+    assert not t.frame_ins_gun.isHidden()
+    assert t.frame_ins_mag.isHidden()
+    assert t.chk_ins_gun_has_mag.isChecked() is True
+    assert t.spin_ins_gun_mag_rounds.value() == 30
+
+    # eject mag
+    t._on_ins_gun_eject_mag()
+    assert t.chk_ins_gun_has_mag.isChecked() is False
+    assert "No Mag | Ch: Live" in t.table.item(1, 3).text()
+    assert data["itemComponents"][1][gun_key]["hasMag"] is False
+
+    # set chamber to Spent Casing (index 1)
+    t.combo_ins_gun_chamber.setCurrentIndex(1)
+    assert "No Mag | Ch: Spent" in t.table.item(1, 3).text()
+    assert data["itemComponents"][1][gun_key]["roundInChamber"] == 1
+
+    # re-load full mag
+    t._on_ins_gun_refill_mag()
+    assert t.chk_ins_gun_has_mag.isChecked() is True
+    assert "Mag: 30/30" in t.table.item(1, 3).text()
+
+    # 3. Shotgun (direct feed / internal tube)
+    t.table.setCurrentCell(2, 1)
+    t._on_table_selection_changed()
+    assert not t.frame_ins_gun.isHidden()
+    assert t.chk_ins_gun_has_mag.isHidden() is True
+    assert "Tube: 6/6" in t.table.item(2, 3).text()
+
 
