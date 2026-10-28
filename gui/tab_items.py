@@ -51,6 +51,11 @@ from core.item_meta import (
     is_battery_item,
     is_magazine_item,
     is_gun_item,
+    is_storage_container,
+    CONTAINER_IDS,
+    CUSTOM_CONTAINER_IDS,
+    CUSTOM_NON_CONTAINER_IDS,
+    DYNAMIC_CONTAINER_IDS,
 )
 from core.modifier import repair_all_items, add_item, remove_item
 
@@ -332,6 +337,11 @@ class ItemsTab(QWidget):
         self.chk_ins_fav = QCheckBox("Favourited")
         self.chk_ins_fav.stateChanged.connect(self._on_ins_fav_edited)
         common_layout.addWidget(self.chk_ins_fav)
+
+        self.chk_ins_container = QCheckBox("Storage Container")
+        self.chk_ins_container.setToolTip("Mark this item as a container so other items can be placed inside it")
+        self.chk_ins_container.stateChanged.connect(self._on_ins_container_toggled)
+        common_layout.addWidget(self.chk_ins_container)
 
         inspect_layout.addWidget(self.frame_ins_common)
         inspect_layout.addStretch()
@@ -792,6 +802,13 @@ class ItemsTab(QWidget):
         self.chk_ins_fav.setChecked(bool(item.get("favourited", False)))
         self.chk_ins_fav.blockSignals(False)
 
+        self.chk_ins_container.blockSignals(True)
+        is_cont = is_storage_container(item_id)
+        if row < len(hierarchy):
+            is_cont = is_cont or bool(hierarchy[row].get("is_container", False))
+        self.chk_ins_container.setChecked(bool(is_cont))
+        self.chk_ins_container.blockSignals(False)
+
         self._is_updating = False
 
     def _populate_inspector_liquids(self, item: dict, comp: dict):
@@ -1178,6 +1195,31 @@ class ItemsTab(QWidget):
             item_tbl = self.table.item(row, 8)
             if item_tbl:
                 item_tbl.setText("Yes" if fav else "No")
+
+    def _on_ins_container_toggled(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items", [])
+        if not (0 <= row < len(items)):
+            return
+        item_id = items[row].get("id", "")
+        if not item_id:
+            return
+        is_checked = self.chk_ins_container.isChecked()
+        if is_checked:
+            CUSTOM_CONTAINER_IDS.add(item_id)
+            CUSTOM_NON_CONTAINER_IDS.discard(item_id)
+            DYNAMIC_CONTAINER_IDS.add(item_id)
+        else:
+            CUSTOM_CONTAINER_IDS.discard(item_id)
+            CUSTOM_NON_CONTAINER_IDS.add(item_id)
+            DYNAMIC_CONTAINER_IDS.discard(item_id)
+
+        self._update_container_filter_options()
+        self._update_destination_options()
+        self.populate_table()
+        self.table.setCurrentCell(row, 1)
 
     def _on_ins_dest_changed(self):
         if self._is_updating or not self.data:

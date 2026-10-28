@@ -13,6 +13,7 @@ from core.item_meta import (
     get_item_meta,
     is_liquid_container,
     is_battery_item,
+    WEAR_SLOT_DEFINITIONS,
 )
 from core.modifier import add_item, repair_all_items, clear_toxins_and_rads, set_limb_prosthetic
 
@@ -109,7 +110,8 @@ def test_all_six_inventory_slots_and_wear_slots():
     assert slot_dests[5]["label"] == "Slot 5 (Belt 3)"
 
     wear_dests = [d for d in dests if d["wearSlot"] is not None]
-    assert len(wear_dests) == 19
+    assert len(wear_dests) == len(WEAR_SLOT_DEFINITIONS)
+    assert any(d["wearSlot"] == "thighside" for d in wear_dests)
 
 
 def test_slots_3_4_5_container_hierarchy():
@@ -242,4 +244,107 @@ def test_repair_all_restores_guns_and_mags():
     assert sstate["rounds_in_mag"] == 6
     assert sstate["round_in_chamber"] == 0
     assert data["items"][2]["condition"] == 1.0
+
+
+def test_modded_container_and_wearable_detection():
+    from core.item_meta import (
+        is_storage_container,
+        is_wearable_in_slot,
+        analyze_item_hierarchy,
+        get_available_destinations,
+        CONTAINER_IDS,
+        DYNAMIC_CONTAINER_IDS,
+    )
+
+    # CONTAINER_IDS must be strictly vanilla (no modded container hardcoding)
+    assert "demonicpurse" not in CONTAINER_IDS
+    assert "wallet" not in CONTAINER_IDS
+    assert "tacticalmaterialpouch" not in CONTAINER_IDS
+    assert "bigpack" in CONTAINER_IDS
+    assert "fannypack" in CONTAINER_IDS
+
+    # Vanilla non-containers
+    assert is_storage_container("chestdrain") is False
+    assert is_storage_container("icepack") is False
+
+    # Modded wearables in root slots
+    assert is_wearable_in_slot("demoniclimbwraps", "wraps", is_root=True) is True
+    assert is_wearable_in_slot("pockettreasurechest", "thighside", is_root=True) is True
+
+    # Hierarchy test with modded containers (structural semantic detection)
+    items = [
+        {"id": "demonicpurse", "slot": 4, "wearSlot": None},
+        {"id": "bandage", "slot": 4, "wearSlot": None},
+        {"id": "tacticalmaterialpouch", "slot": -1, "wearSlot": "thighback"},
+        {"id": "metalscrap", "slot": -1, "wearSlot": "thighback"},
+        {"id": "customwearable", "slot": -1, "wearSlot": "customslot"},
+        {"id": "coin", "slot": -1, "wearSlot": "customslot"},
+    ]
+    hierarchy = analyze_item_hierarchy(items)
+    assert len(hierarchy) == 6
+    assert not any(h["is_orphan"] for h in hierarchy)
+    assert hierarchy[0]["location_label"] == "Held (Slot 4 (Belt 2))"
+    assert hierarchy[1]["location_label"] == "Inside demonicpurse (Slot 4 (Belt 2))"
+    assert hierarchy[2]["location_label"] == "Worn (thighback)"
+    assert hierarchy[3]["location_label"] == "Inside tacticalmaterialpouch (thighback)"
+    assert hierarchy[4]["location_label"] == "Worn (customslot)"
+    assert hierarchy[5]["location_label"] == "Inside customwearable (customslot)"
+
+    # Dynamic container discovery populated from save hierarchy
+    assert "demonicpurse" in DYNAMIC_CONTAINER_IDS
+    assert "tacticalmaterialpouch" in DYNAMIC_CONTAINER_IDS
+    assert "customwearable" in DYNAMIC_CONTAINER_IDS
+
+    # Available destinations should include modded containers and dynamic wear slots
+    dests = get_available_destinations(items)
+    dest_labels = [d["label"] for d in dests]
+    assert "Inside demonicpurse (Slot 4 (Belt 2))" in dest_labels
+    assert "Inside tacticalmaterialpouch (Worn: thighback)" in dest_labels
+    assert "Worn: Customslot" in dest_labels
+
+    # Vanilla non-container with trailing items should NOT become container (regression check)
+    items_bad = [
+        {"id": "chestdrain", "slot": -1, "wearSlot": "torsofront"},
+        {"id": "tweezers", "slot": -1, "wearSlot": "torsofront"},
+    ]
+    h_bad = analyze_item_hierarchy(items_bad)
+    assert h_bad[0]["is_orphan"] is True
+    assert h_bad[1]["is_orphan"] is True
+
+
+def test_custom_container_override():
+    from core.item_meta import (
+        is_storage_container,
+        CUSTOM_CONTAINER_IDS,
+        CUSTOM_NON_CONTAINER_IDS,
+    )
+
+    try:
+        assert is_storage_container("magicbox") is False
+        CUSTOM_CONTAINER_IDS.add("magicbox")
+        assert is_storage_container("magicbox") is True
+
+        # Non-container override suppresses even vanilla container names
+        CUSTOM_NON_CONTAINER_IDS.add("bigpack")
+        assert is_storage_container("bigpack") is False
+    finally:
+        CUSTOM_CONTAINER_IDS.discard("magicbox")
+        CUSTOM_NON_CONTAINER_IDS.discard("bigpack")
+
+
+def test_slot_1_modded_save_no_orphans():
+    import os
+    from core import load_sv
+    from core.item_meta import analyze_item_hierarchy
+
+    slot_path = r"C:\Users\carlo\Downloads\slot_1.sv"
+    if not os.path.isfile(slot_path):
+        return
+
+    data = load_sv(slot_path)
+    items = data.get("items", [])
+    hierarchy = analyze_item_hierarchy(items)
+    orphans = [h for h in hierarchy if h["is_orphan"]]
+    assert len(orphans) == 0
+
 

@@ -252,3 +252,38 @@ def test_gui_magazines_and_guns_inspector(qapp):
     assert "Tube: 6/6" in t.table.item(2, 3).text()
 
 
+def test_gui_custom_container_toggle(qapp):
+    win = MainWindow()
+    data = {
+        "items": [
+            {"id": "unknowndevice", "condition": 1.0, "slot": 0, "wearSlot": None, "label": "", "favourited": False},
+        ],
+        "itemComponents": [{}],
+        "limbs": [],
+        "body": {},
+    }
+    win.tab_items.load_data(data)
+    t = win.tab_items
+
+    t.table.setCurrentCell(0, 1)
+    t._on_table_selection_changed()
+
+    # Unknown item defaults to not container
+    assert t.chk_ins_container.isChecked() is False
+
+    # Check container checkbox
+    t.chk_ins_container.setChecked(True)
+    t._on_ins_container_toggled()
+
+    # Now destination dropdown should list Inside unknowndevice
+    dest_labels = [t.combo_ins_dest.itemText(i) for i in range(t.combo_ins_dest.count())]
+    assert any("Inside unknowndevice" in lbl for lbl in dest_labels)
+
+    # Uncheck container checkbox
+    t.chk_ins_container.setChecked(False)
+    t._on_ins_container_toggled()
+    dest_labels_after = [t.combo_ins_dest.itemText(i) for i in range(t.combo_ins_dest.count())]
+    assert not any("Inside unknowndevice" in lbl for lbl in dest_labels_after)
+
+
+

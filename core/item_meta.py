@@ -13,6 +13,10 @@ CONTAINER_IDS = {
     "trashbag", "traumarig"
 }
 
+CUSTOM_CONTAINER_IDS = set()
+CUSTOM_NON_CONTAINER_IDS = set()
+DYNAMIC_CONTAINER_IDS = set()
+
 BATTERY_ITEM_IDS = {
     "aed", "autopump", "autozoomgoggles", "epda", "flashlight", "geigercounter",
     "grapplinghook", "gravbag", "handcrank", "headlamp", "heavydrill", "lightbulb",
@@ -61,6 +65,7 @@ WEAR_SLOT_DEFINITIONS = [
     ("Worn: Arms", "arms"),
     ("Worn: Thigh", "thigh"),
     ("Worn: Thigh Back", "thighback"),
+    ("Worn: Thigh Side", "thighside"),
     ("Worn: Knees", "knees"),
     ("Worn: Feet", "feet"),
     ("Worn: Wraps", "wraps"),
@@ -178,14 +183,26 @@ def is_battery_item(item_id: str, comp_dict: dict | None = None) -> bool:
 
 
 def is_storage_container(item_id: str) -> bool:
-    return item_id in CONTAINER_IDS
+    if not item_id:
+        return False
+    if item_id in CUSTOM_NON_CONTAINER_IDS:
+        return False
+    if (
+        item_id in CONTAINER_IDS
+        or item_id in CUSTOM_CONTAINER_IDS
+        or item_id in DYNAMIC_CONTAINER_IDS
+    ):
+        return True
+    return False
 
 
-def is_wearable_in_slot(item_id: str, wear_slot: str) -> bool:
+def is_wearable_in_slot(item_id: str, wear_slot: str, is_root: bool = False) -> bool:
     if not wear_slot:
         return False
-    meta = get_item_meta(item_id)
-    return meta.get("wearSlot") == wear_slot
+    if item_id in ITEM_METADATA:
+        return ITEM_METADATA[item_id].get("wearSlot") == wear_slot
+    # Modded item: if worn at the root of a wear slot, it's wearable
+    return True
 
 
 def calculate_item_weight(item: dict) -> float:
@@ -205,13 +222,32 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
     root_slots = {}
     root_wears = {}
 
+    slot_counts = {}
+    wear_counts = {}
+    for it in items:
+        s = it.get("slot", -1)
+        w = it.get("wearSlot")
+        if s >= 0:
+            slot_counts[s] = slot_counts.get(s, 0) + 1
+        elif w:
+            wear_counts[w] = wear_counts.get(w, 0) + 1
+
+    DYNAMIC_CONTAINER_IDS.clear()
+
     for i, it in enumerate(items):
         item_id = it.get("id", "")
         slot = it.get("slot", -1)
         wear = it.get("wearSlot")
 
         is_cont = is_storage_container(item_id)
-        is_wearable_here = is_wearable_in_slot(item_id, wear) if wear else False
+        if slot >= 0 and slot not in root_slots and slot_counts.get(slot, 0) > 1:
+            if item_id not in CUSTOM_NON_CONTAINER_IDS and (item_id not in ITEM_METADATA or item_id in CONTAINER_IDS):
+                is_cont = True
+                DYNAMIC_CONTAINER_IDS.add(item_id)
+        elif wear and wear not in root_wears and wear_counts.get(wear, 0) > 1:
+            if item_id not in CUSTOM_NON_CONTAINER_IDS and (item_id not in ITEM_METADATA or item_id in CONTAINER_IDS):
+                is_cont = True
+                DYNAMIC_CONTAINER_IDS.add(item_id)
 
         parent_idx = None
         parent_name = None
@@ -233,7 +269,7 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
                 else:
                     loc_label = f"⚠️ [ORPHAN] {slot_name} (held item is not a container)"
                     is_orphan = True
-        else:
+        elif wear:
             if wear in root_wears:
                 p_idx, p_name, p_is_cont = root_wears[wear]
                 if p_is_cont:
@@ -245,12 +281,16 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
                     loc_label = f"⚠️ [ORPHAN] Missing container ({wear})"
                     is_orphan = True
             else:
+                is_wearable_here = is_wearable_in_slot(item_id, wear, is_root=True)
                 if is_wearable_here:
                     root_wears[wear] = (i, item_id, is_cont)
-                    loc_label = f"Worn ({wear})" if wear else "Worn"
+                    loc_label = f"Worn ({wear})"
                 else:
-                    loc_label = f"⚠️ [ORPHAN] Missing container ({wear})"
+                    loc_label = f"⚠️ [ORPHAN] Invalid wearable ({wear})"
                     is_orphan = True
+        else:
+            loc_label = "⚠️ [ORPHAN] Unassigned (no slot or wear slot)"
+            is_orphan = True
 
         results.append({
             "index": i,
@@ -308,8 +348,16 @@ def get_available_destinations(items: list[dict]) -> list[dict]:
                     "container_idx": idx,
                 })
 
+    known_wears = set()
     for lbl, wslot in WEAR_SLOT_DEFINITIONS:
+        known_wears.add(wslot)
         destinations.append({"label": lbl, "slot": -1, "wearSlot": wslot})
+
+    for it in items:
+        w = it.get("wearSlot")
+        if w and w not in known_wears:
+            known_wears.add(w)
+            destinations.append({"label": f"Worn: {w.capitalize()}", "slot": -1, "wearSlot": w})
 
     return destinations
 
