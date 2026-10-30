@@ -1,5 +1,6 @@
 from .constants import VERSION, LIMB_NAMES
 from .save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
+from .config import list_saves, get_save_directory, set_save_directory
 from .item_db import ITEM_IDS
 from .item_meta import (
     ITEM_METADATA,

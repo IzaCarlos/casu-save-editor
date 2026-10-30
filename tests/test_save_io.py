@@ -79,3 +79,27 @@ def test_item_add_and_remove(sample_save_data):
     assert len(sample_save_data["items"]) == 1
     assert len(sample_save_data["itemComponents"]) == 1
     assert sample_save_data["items"][0]["id"] == "medkit"
+
+
+def test_config_save_discovery():
+    import json
+    from core.config import list_saves
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        # Create dummy save files and qol_slots.json
+        open(os.path.join(tmpdir, "save.sv"), "w").close()
+        open(os.path.join(tmpdir, "slot_1.sv"), "w").close()
+        open(os.path.join(tmpdir, "slot_2.sv"), "w").close()
+        open(os.path.join(tmpdir, "not_a_save.txt"), "w").close()
+
+        with open(os.path.join(tmpdir, "qol_slots.json"), "w") as f:
+            json.dump({"Names": {"1": "My Campaign"}}, f)
+
+        saves = list_saves(tmpdir)
+        assert len(saves) == 3
+        assert saves[0]["filename"] == "save.sv"
+        assert "Active Game" in saves[0]["label"]
+        assert saves[1]["filename"] == "slot_1.sv"
+        assert "My Campaign" in saves[1]["label"]
+        assert saves[2]["filename"] == "slot_2.sv"
+

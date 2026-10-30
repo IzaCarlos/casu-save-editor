@@ -286,4 +286,82 @@ def test_gui_custom_container_toggle(qapp):
     assert not any("Inside unknowndevice" in lbl for lbl in dest_labels_after)
 
 
+def test_gui_limbs_inspector_and_custom_fields(qapp):
+    win = MainWindow()
+    data = {
+        "items": [],
+        "itemComponents": [],
+        "limbs": [
+            {
+                "skinHealth": 80.0,
+                "muscleHealth": 90.0,
+                "broken": False,
+                "dislocated": True,
+                "bleedAmount": 2.5,
+                "pain": 15.0,
+                "shrapnel": 1,
+                "dismembered": False,
+                "customModStat": 42,
+            }
+        ],
+        "body": {},
+    }
+    win.tab_limbs.load_data(data)
+    tl = win.tab_limbs
+
+    # Limb 0 selected
+    tl.table.selectRow(0)
+    tl._on_selection_changed()
+
+    assert tl.spin_skin.value() == 80.0
+    assert tl.chk_dislocated.isChecked() is True
+    assert tl.chk_broken.isChecked() is False
+
+    # Check custom field is displayed
+    assert tl.table_custom.rowCount() >= 1
+    found_custom = False
+    for r in range(tl.table_custom.rowCount()):
+        if tl.table_custom.item(r, 0).text() == "customModStat":
+            assert tl.table_custom.item(r, 1).text() == "42"
+            found_custom = True
+            # edit value in custom table
+            tl.table_custom.item(r, 1).setText("99")
+            tl._on_custom_cell_changed(r, 1)
+            assert data["limbs"][0]["customModStat"] == 99
+            break
+    assert found_custom is True
+
+    # Test toggling broken bone via checkbox
+    tl.chk_broken.setChecked(True)
+    assert data["limbs"][0]["broken"] is True
+
+    # Test setting prosthetic
+    tl.combo_prosthetic.setCurrentIndex(1)  # steelprosthesis
+    assert data["limbs"][0].get("prostheticInfo", {}).get("itemId") == "steelprosthesis"
+
+
+def test_gui_save_slot_selector(qapp, sample_save_data):
+    with tempfile.TemporaryDirectory() as tmpdir:
+        p1 = os.path.join(tmpdir, "save.sv")
+        p2 = os.path.join(tmpdir, "slot_1.sv")
+        save_sv(sample_save_data, p1, backup=False)
+        sample_save_data["biome"] = 7
+        save_sv(sample_save_data, p2, backup=False)
+
+        from core.config import set_save_directory
+        set_save_directory(tmpdir)
+
+        win = MainWindow()
+        assert win.combo_save_slot.count() >= 2
+
+        # Select slot 1
+        idx = win.combo_save_slot.findData(p2)
+        assert idx >= 0
+        win.combo_save_slot.setCurrentIndex(idx)
+
+        assert win.data is not None
+        assert win.data["biome"] == 7
+
+
+
 

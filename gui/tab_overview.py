@@ -28,6 +28,7 @@ class OverviewTab(QWidget):
         scroll.setWidgetResizable(True)
         container = QWidget()
         layout = QVBoxLayout(container)
+        layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(12)
 
         # Quick actions bar
