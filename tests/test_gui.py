@@ -21,7 +21,10 @@ def test_main_window_load_and_heal(qapp, sample_save_data):
         save_sv(sample_save_data, path, backup=False)
 
         win = MainWindow()
+        # Starts on unloaded empty state (index 0)
+        assert win.content_stack.currentIndex() == 0
         win.load_file(path)
+        assert win.content_stack.currentIndex() == 1
 
         assert win.data is not None
         assert win.data["biome"] == 3
@@ -361,6 +364,39 @@ def test_gui_save_slot_selector(qapp, sample_save_data):
 
         assert win.data is not None
         assert win.data["biome"] == 7
+
+
+def test_gui_null_fields_and_custom_prosthetic(qapp):
+    win = MainWindow()
+    data = {
+        "biome": 2,
+        "endlessLoops": None,
+        "character": None,
+        "cId": None,
+        "items": [],
+        "itemComponents": [],
+        "limbs": [
+            {
+                "skinHealth": 100.0,
+                "muscleHealth": 100.0,
+                "dismembered": True,
+                "bleedAmount": 10.0,
+            }
+        ],
+        "body": {},
+    }
+    win.tab_overview.load_data(data)
+    assert win.tab_overview.spin_loops.value() == 0
+    assert win.tab_overview.combo_char_type.currentIndex() == 0
+
+    win.tab_limbs.load_data(data)
+    win.tab_limbs.table.selectRow(0)
+    win.tab_limbs._on_selection_changed()
+    win.tab_limbs.txt_pros_id.setText("demonic_arm_prosthetic")
+    assert data["limbs"][0]["prostheticInfo"]["hasProsthetic"] is True
+    assert data["limbs"][0]["prostheticInfo"]["itemId"] == "demonic_arm_prosthetic"
+    assert win.tab_limbs.combo_prosthetic.currentIndex() == 4
+
 
 
 

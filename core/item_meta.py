@@ -1,5 +1,6 @@
 import os
 import json
+from core.constants import safe_int, safe_float, safe_bool
 
 METADATA_PATH = os.path.join(os.path.dirname(__file__), "item_metadata.json")
 with open(METADATA_PATH, "r", encoding="utf-8") as f:
@@ -206,11 +207,11 @@ def is_wearable_in_slot(item_id: str, wear_slot: str, is_root: bool = False) -> 
 
 
 def calculate_item_weight(item: dict) -> float:
-    item_id = item.get("id", "")
+    item_id = str(item.get("id") or "")
     meta = get_item_meta(item_id)
-    base_weight = float(meta.get("weight", 1.0))
-    scale = meta.get("scaleWeight", False)
-    cond = max(0.0, min(1.0, float(item.get("condition", 1.0))))
+    base_weight = safe_float(meta.get("weight", 1.0), 1.0, 0.0)
+    scale = safe_bool(meta.get("scaleWeight", False))
+    cond = safe_float(item.get("condition", 1.0), 1.0, 0.0, 1.0)
     if scale:
         # Mathf.Lerp(0.1f, Stats.weight, condition)
         return round(0.1 + (base_weight - 0.1) * cond, 2)
@@ -225,7 +226,7 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
     slot_counts = {}
     wear_counts = {}
     for it in items:
-        s = it.get("slot", -1)
+        s = safe_int(it.get("slot", -1), -1)
         w = it.get("wearSlot")
         if s >= 0:
             slot_counts[s] = slot_counts.get(s, 0) + 1
@@ -235,8 +236,8 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
     DYNAMIC_CONTAINER_IDS.clear()
 
     for i, it in enumerate(items):
-        item_id = it.get("id", "")
-        slot = it.get("slot", -1)
+        item_id = str(it.get("id") or "")
+        slot = safe_int(it.get("slot", -1), -1)
         wear = it.get("wearSlot")
 
         is_cont = is_storage_container(item_id)
@@ -267,7 +268,7 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
                     parent_name = p_name
                     depth = 1
                 else:
-                    loc_label = f"⚠️ [ORPHAN] {slot_name} (held item is not a container)"
+                    loc_label = f"[ORPHAN] {slot_name} (held item is not a container)"
                     is_orphan = True
         elif wear:
             if wear in root_wears:
@@ -278,7 +279,7 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
                     parent_name = p_name
                     depth = 1
                 else:
-                    loc_label = f"⚠️ [ORPHAN] Missing container ({wear})"
+                    loc_label = f"[ORPHAN] Missing container ({wear})"
                     is_orphan = True
             else:
                 is_wearable_here = is_wearable_in_slot(item_id, wear, is_root=True)
@@ -286,10 +287,10 @@ def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
                     root_wears[wear] = (i, item_id, is_cont)
                     loc_label = f"Worn ({wear})"
                 else:
-                    loc_label = f"⚠️ [ORPHAN] Invalid wearable ({wear})"
+                    loc_label = f"[ORPHAN] Invalid wearable ({wear})"
                     is_orphan = True
         else:
-            loc_label = "⚠️ [ORPHAN] Unassigned (no slot or wear slot)"
+            loc_label = "[ORPHAN] Unassigned (no slot or wear slot)"
             is_orphan = True
 
         results.append({
@@ -494,8 +495,8 @@ def get_magazine_state(item: dict, comp_dict: dict | None) -> dict:
 
     if comp_dict and AMMO_COMP_KEY in comp_dict:
         a_data = comp_dict[AMMO_COMP_KEY]
-        max_r = int(a_data.get("maxRounds", max_r))
-        rounds = int(a_data.get("rounds", max_r))
+        max_r = safe_int(a_data.get("maxRounds", max_r), max_r, 0)
+        rounds = safe_int(a_data.get("rounds", max_r), max_r, 0)
 
     return {
         "is_mag": True,
@@ -511,7 +512,8 @@ def set_magazine_state(item: dict, comp_dict: dict, rounds: int, max_rounds: int
     m_info = MAGAZINE_DATA.get(item_id, {"maxRounds": 30})
     if max_rounds is None:
         max_rounds = m_info["maxRounds"]
-    rounds = max(0, min(max_rounds, int(rounds)))
+    max_rounds = safe_int(max_rounds, 30, 0)
+    rounds = safe_int(rounds, 0, 0, max_rounds)
     if AMMO_COMP_KEY not in comp_dict:
         comp_dict[AMMO_COMP_KEY] = {}
     comp_dict[AMMO_COMP_KEY].update({
@@ -558,12 +560,12 @@ def get_gun_state(item: dict, comp_dict: dict | None) -> dict:
 
     if comp_dict and GUN_COMP_KEY in comp_dict:
         g_data = comp_dict[GUN_COMP_KEY]
-        has_mag = bool(g_data.get("hasMag", has_mag))
-        rounds_in_mag = int(g_data.get("roundsInMag", rounds_in_mag))
-        mag_capacity = int(g_data.get("magCapacity", mag_capacity))
-        round_in_chamber = int(g_data.get("roundInChamber", round_in_chamber))
-        safe = bool(g_data.get("safe", safe))
-        racked = bool(g_data.get("racked", racked))
+        has_mag = safe_bool(g_data.get("hasMag", has_mag), has_mag)
+        rounds_in_mag = safe_int(g_data.get("roundsInMag", rounds_in_mag), rounds_in_mag, 0)
+        mag_capacity = safe_int(g_data.get("magCapacity", mag_capacity), mag_capacity, 0)
+        round_in_chamber = safe_int(g_data.get("roundInChamber", round_in_chamber), round_in_chamber, 0, 2)
+        safe = safe_bool(g_data.get("safe", safe), safe)
+        racked = safe_bool(g_data.get("racked", racked), racked)
 
     return {
         "is_gun": True,
@@ -593,20 +595,21 @@ def set_gun_state(
     g_info = GUN_DATA.get(item_id, {"magCapacity": 30})
     if mag_capacity is None:
         mag_capacity = g_info.get("magCapacity", 30)
-    rounds_in_mag = max(0, min(mag_capacity, int(rounds_in_mag)))
+    mag_capacity = safe_int(mag_capacity, 30, 0)
+    rounds_in_mag = safe_int(rounds_in_mag, 0, 0, mag_capacity)
     if GUN_COMP_KEY not in comp_dict:
         comp_dict[GUN_COMP_KEY] = {
-            "lastRacked": racked,
+            "lastRacked": safe_bool(racked, True),
             "triggerPressed": False,
             "firingPinStruck": False,
         }
     comp_dict[GUN_COMP_KEY].update({
-        "hasMag": bool(has_mag),
+        "hasMag": safe_bool(has_mag),
         "roundsInMag": rounds_in_mag,
         "magCapacity": mag_capacity,
-        "roundInChamber": int(round_in_chamber),
-        "safe": bool(safe),
-        "racked": bool(racked),
+        "roundInChamber": safe_int(round_in_chamber, 0, 0, 2),
+        "safe": safe_bool(safe),
+        "racked": safe_bool(racked, True),
     })
 
 

@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QSpinBox,
+    QAbstractSpinBox,
     QHeaderView,
     QCompleter,
     QGroupBox,
@@ -22,14 +23,12 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
 
+from core.constants import safe_int, safe_float, safe_bool
 from core.item_db import ITEM_IDS
 from core.item_meta import (
     LIQUID_IDS,
-    BATTERY_TYPES,
-    BATTERY_CHARGES,
     MAGAZINE_DATA,
     GUN_DATA,
-    CHAMBER_STATES,
     analyze_item_hierarchy,
     get_container_children,
     get_orphaned_indices,
@@ -44,7 +43,6 @@ from core.item_meta import (
     refill_magazine,
     get_gun_state,
     set_gun_state,
-    refill_gun,
     calculate_item_weight,
     get_item_meta,
     is_liquid_container,
@@ -52,12 +50,27 @@ from core.item_meta import (
     is_magazine_item,
     is_gun_item,
     is_storage_container,
-    CONTAINER_IDS,
     CUSTOM_CONTAINER_IDS,
     CUSTOM_NON_CONTAINER_IDS,
     DYNAMIC_CONTAINER_IDS,
 )
 from core.modifier import repair_all_items, add_item, remove_item
+
+ORPHAN_FILTER_TEXT = "Orphaned Items (Missing Container)"
+
+
+def _float_spin(min_v: float = 0.0, max_v: float = 100.0) -> QDoubleSpinBox:
+    s = QDoubleSpinBox()
+    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    s.setRange(min_v, max_v)
+    return s
+
+
+def _int_spin(min_v: int = 0, max_v: int = 100) -> QSpinBox:
+    s = QSpinBox()
+    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    s.setRange(min_v, max_v)
+    return s
 
 
 class ItemsTab(QWidget):
@@ -69,11 +82,11 @@ class ItemsTab(QWidget):
 
     def _init_ui(self):
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(6, 6, 6, 6)
-        main_layout.setSpacing(6)
+        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setSpacing(8)
 
-        # Top Control / Filter Bar
         top_bar = QHBoxLayout()
+        top_bar.setSpacing(8)
 
         top_bar.addWidget(QLabel("Container Filter:"))
         self.combo_filter_container = QComboBox()
@@ -87,26 +100,20 @@ class ItemsTab(QWidget):
         self.txt_filter.textChanged.connect(self._apply_filter)
         top_bar.addWidget(self.txt_filter, 2)
 
-        self.lbl_total_weight = QLabel("Total Weight: 0.0 kg")
-        self.lbl_total_weight.setStyleSheet("font-weight: bold; color: #f1fa8c; padding: 0 8px;")
+        self.lbl_total_weight = QLabel("Total Weight: 0.00 kg")
+        self.lbl_total_weight.setStyleSheet("font-weight: 600; color: #facc15; padding: 0 8px;")
         top_bar.addWidget(self.lbl_total_weight)
 
-        self.btn_fix_orphans = QPushButton("⚠️ Fix Orphaned Items")
-        self.btn_fix_orphans.setStyleSheet("""
-            QPushButton {
-                background-color: #ff5555;
-                color: #ffffff;
-                font-weight: bold;
-                border: 1px solid #ff6e6e;
-                padding: 4px 8px;
-            }
-            QPushButton:hover { background-color: #ff6e6e; }
-        """)
+        self.btn_fix_orphans = QPushButton("Fix Orphaned Items")
+        self.btn_fix_orphans.setStyleSheet(
+            "QPushButton { background-color: #dc2626; border-color: #ef4444; color: #ffffff; font-weight: 600; }"
+            "QPushButton:hover { background-color: #ef4444; }"
+        )
         self.btn_fix_orphans.setVisible(False)
         self.btn_fix_orphans.clicked.connect(self._on_fix_orphans)
         top_bar.addWidget(self.btn_fix_orphans)
 
-        self.btn_repair_all = QPushButton("Repair, Recharge & Refill All")
+        self.btn_repair_all = QPushButton("Repair, Recharge and Refill All")
         self.btn_repair_all.clicked.connect(self._on_repair_all)
         top_bar.addWidget(self.btn_repair_all)
 
@@ -115,16 +122,17 @@ class ItemsTab(QWidget):
         top_bar.addWidget(self.btn_dup)
 
         self.btn_del = QPushButton("Delete")
-        self.btn_del.setStyleSheet("background-color: #c62828; color: white;")
+        self.btn_del.setStyleSheet(
+            "QPushButton { background-color: #b91c1c; border-color: #dc2626; color: #ffffff; }"
+            "QPushButton:hover { background-color: #dc2626; }"
+        )
         self.btn_del.clicked.connect(self._on_delete)
         top_bar.addWidget(self.btn_del)
 
         main_layout.addLayout(top_bar)
 
-        # Splitter between Table and Inspector
         splitter = QSplitter(Qt.Orientation.Vertical)
 
-        # Items Table
         self.table = QTableWidget()
         self.table.setColumnCount(9)
         self.table.setHorizontalHeaderLabels([
@@ -140,20 +148,19 @@ class ItemsTab(QWidget):
         self.table.verticalHeader().setVisible(False)
         splitter.addWidget(self.table)
 
-        # Bottom Inspector & Add Panels
         bottom_widget = QWidget()
         bottom_layout = QHBoxLayout(bottom_widget)
         bottom_layout.setContentsMargins(0, 0, 0, 0)
-        bottom_layout.setSpacing(8)
+        bottom_layout.setSpacing(10)
 
-        # Panel 1: Selected Item Inspector
         self.inspect_box = QGroupBox("Selected Item Inspector")
         inspect_layout = QVBoxLayout(self.inspect_box)
+        inspect_layout.setSpacing(8)
 
         ins_row1 = QHBoxLayout()
         ins_row1.addWidget(QLabel("Item:"))
         self.lbl_ins_item = QLabel("- None -")
-        self.lbl_ins_item.setStyleSheet("font-weight: bold; color: #50fa7b;")
+        self.lbl_ins_item.setStyleSheet("font-weight: 600; color: #34d399;")
         ins_row1.addWidget(self.lbl_ins_item, 1)
 
         ins_row1.addWidget(QLabel("Location:"))
@@ -163,28 +170,26 @@ class ItemsTab(QWidget):
         inspect_layout.addLayout(ins_row1)
 
         self.lbl_ins_orphan_warn = QLabel("")
-        self.lbl_ins_orphan_warn.setStyleSheet("color: #ff5555; font-weight: bold;")
+        self.lbl_ins_orphan_warn.setStyleSheet("color: #f87171; font-weight: 600;")
         self.lbl_ins_orphan_warn.setVisible(False)
         inspect_layout.addWidget(self.lbl_ins_orphan_warn)
 
-        # shown instead of the editors when nothing is selected
-        self.lbl_ins_placeholder = QLabel("Select an item in the table to edit it.")
+        self.lbl_ins_placeholder = QLabel("Select an item in the table to edit its properties.")
         self.lbl_ins_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_ins_placeholder.setStyleSheet("color: #6272a4; padding: 18px;")
+        self.lbl_ins_placeholder.setStyleSheet("color: #64748b; padding: 18px;")
         inspect_layout.addWidget(self.lbl_ins_placeholder)
 
-        # Multi-Liquid Controls in Inspector
         self.frame_ins_liquid = QFrame()
         liq_box_layout = QVBoxLayout(self.frame_ins_liquid)
         liq_box_layout.setContentsMargins(0, 0, 0, 0)
-        liq_box_layout.setSpacing(4)
+        liq_box_layout.setSpacing(6)
 
         liq_hdr = QHBoxLayout()
         self.lbl_ins_liq_info = QLabel("Liquids (0 / 0 ml):")
-        self.lbl_ins_liq_info.setStyleSheet("font-weight: bold; color: #8be9fd;")
+        self.lbl_ins_liq_info.setStyleSheet("font-weight: 600; color: #38bdf8;")
         liq_hdr.addWidget(self.lbl_ins_liq_info)
 
-        self.btn_ins_add_liquid_layer = QPushButton("+ Add Liquid")
+        self.btn_ins_add_liquid_layer = QPushButton("Add Liquid")
         self.btn_ins_add_liquid_layer.clicked.connect(self._on_ins_add_liquid_row)
         liq_hdr.addWidget(self.btn_ins_add_liquid_layer)
 
@@ -199,16 +204,15 @@ class ItemsTab(QWidget):
 
         self.table_liquids = QTableWidget()
         self.table_liquids.setColumnCount(3)
-        self.table_liquids.setHorizontalHeaderLabels(["Liquid Type", "Amount (ml)", "Del"])
+        self.table_liquids.setHorizontalHeaderLabels(["Liquid Type", "Amount (ml)", "Remove"])
         self.table_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table_liquids.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table_liquids.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_liquids.setMaximumHeight(90)
+        self.table_liquids.setMaximumHeight(96)
         liq_box_layout.addWidget(self.table_liquids)
 
         inspect_layout.addWidget(self.frame_ins_liquid)
 
-        # Battery Controls in Inspector
         self.frame_ins_battery = QFrame()
         bat_layout = QHBoxLayout(self.frame_ins_battery)
         bat_layout.setContentsMargins(0, 0, 0, 0)
@@ -220,8 +224,7 @@ class ItemsTab(QWidget):
         bat_layout.addWidget(self.combo_ins_bat_type, 2)
 
         bat_layout.addWidget(QLabel("Charge (%):"))
-        self.spin_ins_bat_charge = QDoubleSpinBox()
-        self.spin_ins_bat_charge.setRange(0.0, 100.0)
+        self.spin_ins_bat_charge = _float_spin(0.0, 100.0)
         self.spin_ins_bat_charge.valueChanged.connect(self._on_ins_battery_changed)
         bat_layout.addWidget(self.spin_ins_bat_charge, 1)
 
@@ -230,12 +233,11 @@ class ItemsTab(QWidget):
         bat_layout.addWidget(self.btn_ins_recharge)
 
         self.lbl_ins_bat_warn = QLabel("")
-        self.lbl_ins_bat_warn.setStyleSheet("color: #ff5555; font-weight: bold;")
+        self.lbl_ins_bat_warn.setStyleSheet("color: #f87171; font-weight: 600;")
         bat_layout.addWidget(self.lbl_ins_bat_warn)
 
         inspect_layout.addWidget(self.frame_ins_battery)
 
-        # Magazine Ammo Controls in Inspector
         self.frame_ins_mag = QFrame()
         mag_layout = QHBoxLayout(self.frame_ins_mag)
         mag_layout.setContentsMargins(0, 0, 0, 0)
@@ -243,8 +245,7 @@ class ItemsTab(QWidget):
         self.lbl_ins_mag_info = QLabel("Ammo Rounds:")
         mag_layout.addWidget(self.lbl_ins_mag_info)
 
-        self.spin_ins_mag_rounds = QSpinBox()
-        self.spin_ins_mag_rounds.setRange(0, 100)
+        self.spin_ins_mag_rounds = _int_spin(0, 100)
         self.spin_ins_mag_rounds.valueChanged.connect(self._on_ins_mag_rounds_edited)
         mag_layout.addWidget(self.spin_ins_mag_rounds)
 
@@ -259,13 +260,11 @@ class ItemsTab(QWidget):
 
         inspect_layout.addWidget(self.frame_ins_mag)
 
-        # Weapon / Firearm Controls in Inspector
         self.frame_ins_gun = QFrame()
         gun_vlayout = QVBoxLayout(self.frame_ins_gun)
         gun_vlayout.setContentsMargins(0, 0, 0, 0)
-        gun_vlayout.setSpacing(4)
+        gun_vlayout.setSpacing(6)
 
-        # Gun Row 1: Magazine / Feed
         gun_row1 = QHBoxLayout()
         self.chk_ins_gun_has_mag = QCheckBox("Magazine Inserted")
         self.chk_ins_gun_has_mag.stateChanged.connect(self._on_ins_gun_has_mag_toggled)
@@ -274,9 +273,8 @@ class ItemsTab(QWidget):
         self.lbl_ins_gun_mag_rounds = QLabel("Rounds in Mag:")
         gun_row1.addWidget(self.lbl_ins_gun_mag_rounds)
 
-        self.spin_ins_gun_mag_rounds = QSpinBox()
-        self.spin_ins_gun_mag_rounds.setRange(0, 100)
-        self.spin_ins_gun_mag_rounds.valueChanged.connect(self._on_ins_gun_mag_rounds_edited)
+        self.spin_ins_gun_mag_rounds = _int_spin(0, 100)
+        self.spin_ins_gun_mag_rounds.valueChanged.connect(self._sync_gun_from_ui)
         gun_row1.addWidget(self.spin_ins_gun_mag_rounds)
 
         self.btn_ins_gun_refill_mag = QPushButton("Load / Refill Mag")
@@ -289,34 +287,31 @@ class ItemsTab(QWidget):
         gun_row1.addStretch()
         gun_vlayout.addLayout(gun_row1)
 
-        # Gun Row 2: Chamber & Action
         gun_row2 = QHBoxLayout()
         gun_row2.addWidget(QLabel("Chamber:"))
         self.combo_ins_gun_chamber = QComboBox()
         self.combo_ins_gun_chamber.addItems(["Live Round", "Spent Casing", "Empty Chamber"])
-        self.combo_ins_gun_chamber.currentIndexChanged.connect(self._on_ins_gun_chamber_changed)
+        self.combo_ins_gun_chamber.currentIndexChanged.connect(self._sync_gun_from_ui)
         gun_row2.addWidget(self.combo_ins_gun_chamber)
 
         self.chk_ins_gun_racked = QCheckBox("Slide / Bolt Racked")
-        self.chk_ins_gun_racked.stateChanged.connect(self._on_ins_gun_racked_changed)
+        self.chk_ins_gun_racked.stateChanged.connect(self._sync_gun_from_ui)
         gun_row2.addWidget(self.chk_ins_gun_racked)
 
         self.chk_ins_gun_safe = QCheckBox("Safety Engaged")
-        self.chk_ins_gun_safe.stateChanged.connect(self._on_ins_gun_safe_changed)
+        self.chk_ins_gun_safe.stateChanged.connect(self._sync_gun_from_ui)
         gun_row2.addWidget(self.chk_ins_gun_safe)
         gun_row2.addStretch()
         gun_vlayout.addLayout(gun_row2)
 
         inspect_layout.addWidget(self.frame_ins_gun)
 
-        # Standard Condition Controls in Inspector
         self.frame_ins_cond = QFrame()
         cond_layout = QHBoxLayout(self.frame_ins_cond)
         cond_layout.setContentsMargins(0, 0, 0, 0)
 
         cond_layout.addWidget(QLabel("Condition (%):"))
-        self.spin_ins_cond = QDoubleSpinBox()
-        self.spin_ins_cond.setRange(0.0, 100.0)
+        self.spin_ins_cond = _float_spin(0.0, 100.0)
         self.spin_ins_cond.setValue(100.0)
         self.spin_ins_cond.valueChanged.connect(self._on_ins_cond_edited)
         cond_layout.addWidget(self.spin_ins_cond)
@@ -324,7 +319,6 @@ class ItemsTab(QWidget):
 
         inspect_layout.addWidget(self.frame_ins_cond)
 
-        # label + favourite apply to every item type
         self.frame_ins_common = QFrame()
         common_layout = QHBoxLayout(self.frame_ins_common)
         common_layout.setContentsMargins(0, 0, 0, 0)
@@ -346,7 +340,6 @@ class ItemsTab(QWidget):
         inspect_layout.addWidget(self.frame_ins_common)
         inspect_layout.addStretch()
 
-        # start in the empty state
         for f in (
             self.frame_ins_liquid,
             self.frame_ins_battery,
@@ -360,9 +353,9 @@ class ItemsTab(QWidget):
 
         bottom_layout.addWidget(self.inspect_box, 4)
 
-        # Panel 2: Spawn Item (with Smart Autofill)
         self.add_box = QGroupBox("Spawn Item (Smart Autofill)")
         add_layout = QVBoxLayout(self.add_box)
+        add_layout.setSpacing(8)
 
         add_row1 = QHBoxLayout()
         add_row1.addWidget(QLabel("Item:"))
@@ -381,22 +374,23 @@ class ItemsTab(QWidget):
         add_row1.addWidget(self.combo_add_dest, 2)
         add_layout.addLayout(add_row1)
 
-        # Add Row 2: dynamic contents
         self.add_row2 = QHBoxLayout()
         self.lbl_add_stat = QLabel("Condition (%):")
         self.add_row2.addWidget(self.lbl_add_stat)
 
-        self.spin_add_cond = QDoubleSpinBox()
-        self.spin_add_cond.setRange(0.0, 100.0)
+        self.spin_add_cond = _float_spin(0.0, 100.0)
         self.spin_add_cond.setValue(100.0)
         self.add_row2.addWidget(self.spin_add_cond)
 
         self.lbl_add_preview = QLabel("")
-        self.lbl_add_preview.setStyleSheet("color: #8be9fd;")
+        self.lbl_add_preview.setStyleSheet("color: #38bdf8;")
         self.add_row2.addWidget(self.lbl_add_preview, 2)
 
         self.btn_add_item = QPushButton("Add Item")
-        self.btn_add_item.setStyleSheet("font-weight: bold; background-color: #2e7d32; color: white;")
+        self.btn_add_item.setStyleSheet(
+            "QPushButton { background-color: #059669; border-color: #10b981; color: #ffffff; font-weight: 600; }"
+            "QPushButton:hover { background-color: #10b981; }"
+        )
         self.btn_add_item.clicked.connect(self._on_add_item)
         self.add_row2.addWidget(self.btn_add_item)
 
@@ -405,7 +399,7 @@ class ItemsTab(QWidget):
         bottom_layout.addWidget(self.add_box, 3)
 
         splitter.addWidget(bottom_widget)
-        splitter.setSizes([450, 160])
+        splitter.setSizes([440, 180])
         main_layout.addWidget(splitter)
 
     def load_data(self, data: dict):
@@ -424,7 +418,7 @@ class ItemsTab(QWidget):
         self.combo_filter_container.addItem("Worn Gear (Root)")
 
         if self.data:
-            hierarchy = analyze_item_hierarchy(self.data.get("items", []))
+            hierarchy = analyze_item_hierarchy(self.data.get("items") or [])
             seen = set()
             for h in hierarchy:
                 if h["is_container"] and not h["is_orphan"]:
@@ -436,7 +430,7 @@ class ItemsTab(QWidget):
                         self.combo_filter_container.addItem(opt)
 
             if any(h["is_orphan"] for h in hierarchy):
-                self.combo_filter_container.addItem("⚠️ Orphaned Items (Missing Container)")
+                self.combo_filter_container.addItem(ORPHAN_FILTER_TEXT)
 
         idx = self.combo_filter_container.findText(curr)
         self.combo_filter_container.setCurrentIndex(max(0, idx))
@@ -445,7 +439,7 @@ class ItemsTab(QWidget):
     def _update_destination_options(self):
         if not self.data:
             return
-        destinations = get_available_destinations(self.data.get("items", []))
+        destinations = get_available_destinations(self.data.get("items") or [])
         self.dest_list = destinations
 
         for combo in (self.combo_add_dest, self.combo_ins_dest):
@@ -460,26 +454,26 @@ class ItemsTab(QWidget):
             combo.blockSignals(False)
 
     def _format_status(self, item: dict, comp: dict) -> tuple[str, str]:
-        item_id = item.get("id", "")
+        item_id = str(item.get("id") or "")
         if is_liquid_container(item_id, comp):
             lstate = get_liquid_state(item, comp)
             stack = lstate["stack"]
             cap = lstate["capacity"]
             total = lstate["total_amount"]
             if not stack or total <= 0.0:
-                return f"Liquid: EMPTY (0 / {cap:.0f} ml)", "#ff5555"
+                return f"Liquid: EMPTY (0 / {cap:.0f} ml)", "#f87171"
             if len(stack) == 1:
-                return f"Liquid: {stack[0]['liquidId']} ({stack[0]['amount']:.1f} / {cap:.0f} ml)", "#50fa7b"
+                return f"Liquid: {stack[0]['liquidId']} ({stack[0]['amount']:.1f} / {cap:.0f} ml)", "#34d399"
             summary = ", ".join(f"{s['liquidId']} ({s['amount']:.0f})" for s in stack)
-            return f"Liquid [{len(stack)}]: {summary} [{total:.0f}/{cap:.0f} ml]", "#50fa7b"
+            return f"Liquid [{len(stack)}]: {summary} [{total:.0f}/{cap:.0f} ml]", "#34d399"
 
         if is_battery_item(item_id, comp):
             bstate = get_battery_state(item, comp)
             btype = bstate["battery_type"] or "No battery"
             ch_pct = bstate["charge_pct"]
             if item_id == "gravbag" and ch_pct <= 0.5:
-                return f"Battery: {btype} ({ch_pct:.1f}%) ⚠️ EXPLOSIVE!", "#ff5555"
-            return f"Battery: {btype} ({ch_pct:.1f}%)", "#8be9fd"
+                return f"Battery: {btype} ({ch_pct:.1f}%) [EXPLOSIVE]", "#f87171"
+            return f"Battery: {btype} ({ch_pct:.1f}%)", "#38bdf8"
 
         if is_magazine_item(item_id, comp):
             mstate = get_magazine_state(item, comp)
@@ -487,45 +481,43 @@ class ItemsTab(QWidget):
             mr = mstate["max_rounds"]
             ri = mstate["round_item"]
             if r <= 0:
-                return f"Ammo: EMPTY (0 / {mr})", "#ff5555"
-            color = "#50fa7b" if r == mr else "#ffb86c"
+                return f"Ammo: EMPTY (0 / {mr})", "#f87171"
+            color = "#34d399" if r == mr else "#fb923c"
             return f"Ammo: {r} / {mr} ({ri})", color
 
         if is_gun_item(item_id, comp):
             gstate = get_gun_state(item, comp)
             ch_names = {0: "Live", 1: "Spent", 2: "Empty"}
             ch_str = ch_names.get(gstate["round_in_chamber"], "Empty")
-            cond_str = f"Dur: {float(item.get('condition', 1.0)) * 100.0:.0f}%"
+            cond_str = f"Dur: {safe_float(item.get('condition'), 1.0) * 100.0:.0f}%"
 
             if gstate["feed_type"] == "Mag":
                 if gstate["has_mag"]:
                     rm = gstate["rounds_in_mag"]
                     mc = gstate["mag_capacity"]
-                    color = "#50fa7b" if rm > 0 else "#ffb86c"
+                    color = "#34d399" if rm > 0 else "#fb923c"
                     return f"Mag: {rm}/{mc} | Ch: {ch_str} | {cond_str}", color
-                else:
-                    return f"No Mag | Ch: {ch_str} | {cond_str}", "#bd93f9"
-            else:
-                rm = gstate["rounds_in_mag"]
-                mc = gstate["mag_capacity"]
-                color = "#50fa7b" if rm > 0 else "#ffb86c"
-                return f"Tube: {rm}/{mc} | Ch: {ch_str} | {cond_str}", color
+                return f"No Mag | Ch: {ch_str} | {cond_str}", "#c084fc"
+            rm = gstate["rounds_in_mag"]
+            mc = gstate["mag_capacity"]
+            color = "#34d399" if rm > 0 else "#fb923c"
+            return f"Tube: {rm}/{mc} | Ch: {ch_str} | {cond_str}", color
 
-        cond_pct = float(item.get("condition", 1.0)) * 100.0
-        return f"{cond_pct:.1f}%", "#f8f8f2"
+        cond_pct = safe_float(item.get("condition"), 1.0) * 100.0
+        return f"{cond_pct:.1f}%", "#e2e8f0"
 
     def populate_table(self):
         if not self.data:
             return
 
         self._is_updating = True
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         hierarchy = analyze_item_hierarchy(items)
 
         orphans = [h for h in hierarchy if h["is_orphan"]]
         if orphans:
-            self.btn_fix_orphans.setText(f"⚠️ Fix {len(orphans)} Orphaned Item(s)")
+            self.btn_fix_orphans.setText(f"Fix {len(orphans)} Orphaned Item(s)")
             self.btn_fix_orphans.setVisible(True)
         else:
             self.btn_fix_orphans.setVisible(False)
@@ -542,8 +534,8 @@ class ItemsTab(QWidget):
             comp = comps[row] if row < len(comps) else {}
             h_info = hierarchy[row] if row < len(hierarchy) else {}
 
-            item_id = str(item.get("id", ""))
-            label = str(item.get("label", ""))
+            item_id = str(item.get("id") or "")
+            label = str(item.get("label") or "")
             loc_label = h_info.get("location_label", "")
             depth = h_info.get("depth", 0)
             is_orphan = h_info.get("is_orphan", False)
@@ -560,10 +552,10 @@ class ItemsTab(QWidget):
 
             matches_container = True
             if container_filter == "Held in Hands / Belt (Slots 0..)":
-                matches_container = (item.get("slot", -1) >= 0 and depth == 0 and not is_orphan)
+                matches_container = (safe_int(item.get("slot"), -1) >= 0 and depth == 0 and not is_orphan)
             elif container_filter == "Worn Gear (Root)":
-                matches_container = (item.get("slot", -1) < 0 and depth == 0 and not is_orphan)
-            elif container_filter == "⚠️ Orphaned Items (Missing Container)":
+                matches_container = (safe_int(item.get("slot"), -1) < 0 and depth == 0 and not is_orphan)
+            elif container_filter == ORPHAN_FILTER_TEXT:
                 matches_container = is_orphan
             elif container_filter.startswith("Inside "):
                 target = container_filter[7:].split(" (")[0].strip()
@@ -571,62 +563,49 @@ class ItemsTab(QWidget):
 
             self.table.setRowHidden(row, not (matches_text and matches_container))
 
-            # Col 0: Index
             it_idx = QTableWidgetItem(str(row))
             it_idx.setFlags(it_idx.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, it_idx)
 
-            # Col 1: ID
             it_id = QTableWidgetItem(item_id)
             if is_orphan:
-                it_id.setForeground(QBrush(QColor("#ff5555")))
+                it_id.setForeground(QBrush(QColor("#f87171")))
             elif h_info.get("is_container"):
-                it_id.setForeground(QBrush(QColor("#ff79c6")))
+                it_id.setForeground(QBrush(QColor("#f472b6")))
             self.table.setItem(row, 1, it_id)
 
-            # Col 2: Location
             if is_orphan:
                 loc_item = QTableWidgetItem(loc_label)
-                loc_item.setForeground(QBrush(QColor("#ffb86c")))
+                loc_item.setForeground(QBrush(QColor("#fb923c")))
             elif depth > 0:
-                loc_item = QTableWidgetItem(f"   ↳ {loc_label}")
-                loc_item.setForeground(QBrush(QColor("#8be9fd")))
+                loc_item = QTableWidgetItem(f"  -> {loc_label}")
+                loc_item.setForeground(QBrush(QColor("#38bdf8")))
             else:
-                loc_item = QTableWidgetItem(f"■ {loc_label}")
-                loc_item.setForeground(QBrush(QColor("#f1fa8c")))
+                loc_item = QTableWidgetItem(loc_label)
+                loc_item.setForeground(QBrush(QColor("#facc15")))
             loc_item.setFlags(loc_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 2, loc_item)
 
-            # Col 3: Status / Liquids / Battery
             stat_item = QTableWidgetItem(status_text)
             stat_item.setForeground(QBrush(QColor(status_color)))
             self.table.setItem(row, 3, stat_item)
 
-            # Col 4: Weight
             w_item = QTableWidgetItem(f"{weight:.2f} kg")
             w_item.setFlags(w_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 4, w_item)
 
-            # Col 5: Slot
-            self.table.setItem(row, 5, QTableWidgetItem(str(item.get("slot", 0))))
+            self.table.setItem(row, 5, QTableWidgetItem(str(safe_int(item.get("slot"), 0))))
 
-            # Col 6: Wear Slot
             wear = item.get("wearSlot")
             self.table.setItem(row, 6, QTableWidgetItem(str(wear if wear is not None else "")))
-
-            # Col 7: Label
             self.table.setItem(row, 7, QTableWidgetItem(label))
-
-            # Col 8: Favourite
-            fav = "Yes" if item.get("favourited") else "No"
-            self.table.setItem(row, 8, QTableWidgetItem(fav))
+            self.table.setItem(row, 8, QTableWidgetItem("Yes" if safe_bool(item.get("favourited")) else "No"))
 
         self._is_updating = False
 
     def _update_single_row_display(self, row: int):
-        # Updates row cells in place without wiping table or stealing focus!
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
 
@@ -655,8 +634,8 @@ class ItemsTab(QWidget):
             return
 
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             self.lbl_ins_item.setText("- None -")
             self.lbl_ins_orphan_warn.setVisible(False)
@@ -675,7 +654,7 @@ class ItemsTab(QWidget):
 
         item = items[row]
         comp = comps[row] if row < len(comps) else {}
-        item_id = item.get("id", "")
+        item_id = str(item.get("id") or "")
 
         self._is_updating = True
         self.lbl_ins_item.setText(f"[{row}] {item_id}")
@@ -685,7 +664,7 @@ class ItemsTab(QWidget):
             h_info = hierarchy[row]
             if h_info.get("is_orphan"):
                 self.lbl_ins_orphan_warn.setText(
-                    f"⚠️ Warning: Parent container is missing! Select a new Location above to restore this item."
+                    "Warning: Parent container is missing. Select a valid Location above to restore this item."
                 )
                 self.lbl_ins_orphan_warn.setVisible(True)
             else:
@@ -726,14 +705,8 @@ class ItemsTab(QWidget):
             bstate = get_battery_state(item, comp)
             btype = bstate["battery_type"]
             self.combo_ins_bat_type.blockSignals(True)
-            if btype == "smallbattery":
-                self.combo_ins_bat_type.setCurrentIndex(1)
-            elif btype == "mediumbattery":
-                self.combo_ins_bat_type.setCurrentIndex(2)
-            elif btype == "largebattery":
-                self.combo_ins_bat_type.setCurrentIndex(3)
-            else:
-                self.combo_ins_bat_type.setCurrentIndex(0)
+            bat_map = {"smallbattery": 1, "mediumbattery": 2, "largebattery": 3}
+            self.combo_ins_bat_type.setCurrentIndex(bat_map.get(btype, 0))
             self.combo_ins_bat_type.blockSignals(False)
 
             self.spin_ins_bat_charge.blockSignals(True)
@@ -741,7 +714,7 @@ class ItemsTab(QWidget):
             self.spin_ins_bat_charge.blockSignals(False)
 
             if item_id == "gravbag" and bstate["charge_pct"] <= 0.5:
-                self.lbl_ins_bat_warn.setText("⚠️ DANGER: Empty grav bag explodes!")
+                self.lbl_ins_bat_warn.setText("DANGER: Empty grav bag explodes!")
             else:
                 self.lbl_ins_bat_warn.setText("")
 
@@ -791,15 +764,15 @@ class ItemsTab(QWidget):
 
         if not is_liq and not is_bat:
             self.spin_ins_cond.blockSignals(True)
-            self.spin_ins_cond.setValue(float(item.get("condition", 1.0)) * 100.0)
+            self.spin_ins_cond.setValue(safe_float(item.get("condition"), 1.0, 0.0, 1.0) * 100.0)
             self.spin_ins_cond.blockSignals(False)
 
         self.txt_ins_label.blockSignals(True)
-        self.txt_ins_label.setText(str(item.get("label", "")))
+        self.txt_ins_label.setText(str(item.get("label") or ""))
         self.txt_ins_label.blockSignals(False)
 
         self.chk_ins_fav.blockSignals(True)
-        self.chk_ins_fav.setChecked(bool(item.get("favourited", False)))
+        self.chk_ins_fav.setChecked(safe_bool(item.get("favourited")))
         self.chk_ins_fav.blockSignals(False)
 
         self.chk_ins_container.blockSignals(True)
@@ -822,7 +795,6 @@ class ItemsTab(QWidget):
         self.table_liquids.setRowCount(len(stack))
 
         for s_idx, s in enumerate(stack):
-            # Liquid combo
             combo = QComboBox()
             combo.setEditable(True)
             combo.addItems(LIQUID_IDS)
@@ -837,16 +809,13 @@ class ItemsTab(QWidget):
             combo.currentIndexChanged.connect(lambda _, r=s_idx: self._on_liquid_row_edited(r))
             self.table_liquids.setCellWidget(s_idx, 0, combo)
 
-            # Amount spinbox
-            spin = QDoubleSpinBox()
-            spin.setRange(0.0, cap)
+            spin = _float_spin(0.0, cap)
             spin.setValue(s["amount"])
             spin.valueChanged.connect(lambda _, r=s_idx: self._on_liquid_row_edited(r))
             self.table_liquids.setCellWidget(s_idx, 1, spin)
 
-            # Delete button
-            btn_del = QPushButton("X")
-            btn_del.setStyleSheet("color: red; font-weight: bold; padding: 2px;")
+            btn_del = QPushButton("Remove")
+            btn_del.setStyleSheet("color: #f87171; font-weight: 600; padding: 2px 6px;")
             btn_del.clicked.connect(lambda _, r=s_idx: self._on_liquid_row_delete(r))
             self.table_liquids.setCellWidget(s_idx, 2, btn_del)
 
@@ -854,8 +823,8 @@ class ItemsTab(QWidget):
 
     def _on_liquid_row_edited(self, row_idx: int):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
 
@@ -869,14 +838,14 @@ class ItemsTab(QWidget):
         set_liquid_stack(items[row], comps[row], new_stack)
         total = sum(s["amount"] for s in new_stack)
         meta = get_item_meta(items[row].get("id", ""))
-        cap = float(meta.get("capacity", 100.0))
+        cap = safe_float(meta.get("capacity"), 100.0)
         self.lbl_ins_liq_info.setText(f"Liquids ({total:.1f} / {cap:.0f} ml):")
         self._update_single_row_display(row)
 
     def _on_liquid_row_delete(self, row_idx: int):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
 
@@ -890,8 +859,8 @@ class ItemsTab(QWidget):
 
     def _on_ins_add_liquid_row(self):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
 
@@ -909,8 +878,8 @@ class ItemsTab(QWidget):
 
     def _on_ins_refill_default(self):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
             refill_liquid(items[row], comps[row])
             self._populate_inspector_liquids(items[row], comps[row])
@@ -918,8 +887,8 @@ class ItemsTab(QWidget):
 
     def _on_ins_empty_all_liquids(self):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
             set_liquid_stack(items[row], comps[row], [])
             self._populate_inspector_liquids(items[row], comps[row])
@@ -929,8 +898,8 @@ class ItemsTab(QWidget):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
 
@@ -940,7 +909,7 @@ class ItemsTab(QWidget):
         set_battery_state(items[row], comps[row], b_type, ch_pct)
 
         if items[row].get("id") == "gravbag" and ch_pct <= 0.5:
-            self.lbl_ins_bat_warn.setText("⚠️ DANGER: Empty grav bag explodes!")
+            self.lbl_ins_bat_warn.setText("DANGER: Empty grav bag explodes!")
         else:
             self.lbl_ins_bat_warn.setText("")
 
@@ -954,8 +923,8 @@ class ItemsTab(QWidget):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
         set_magazine_state(items[row], comps[row], rounds=self.spin_ins_mag_rounds.value())
@@ -963,8 +932,8 @@ class ItemsTab(QWidget):
 
     def _on_ins_mag_refill(self):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
             refill_magazine(items[row], comps[row])
             mstate = get_magazine_state(items[row], comps[row])
@@ -975,8 +944,8 @@ class ItemsTab(QWidget):
 
     def _on_ins_mag_empty(self):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
             set_magazine_state(items[row], comps[row], rounds=0)
             self.spin_ins_mag_rounds.blockSignals(True)
@@ -984,12 +953,34 @@ class ItemsTab(QWidget):
             self.spin_ins_mag_rounds.blockSignals(False)
             self._update_single_row_display(row)
 
+    def _sync_gun_from_ui(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= row < len(items)):
+            return
+        gstate = get_gun_state(items[row], comps[row])
+        is_direct = (gstate["feed_type"] == "Direct")
+        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
+        set_gun_state(
+            items[row],
+            comps[row],
+            has_mag=has_mag,
+            rounds_in_mag=self.spin_ins_gun_mag_rounds.value(),
+            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
+            safe=self.chk_ins_gun_safe.isChecked(),
+            racked=self.chk_ins_gun_racked.isChecked(),
+        )
+        self._update_single_row_display(row)
+
     def _on_ins_gun_has_mag_toggled(self):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
         has_mag = self.chk_ins_gun_has_mag.isChecked()
@@ -998,177 +989,48 @@ class ItemsTab(QWidget):
         rounds = gstate["rounds_in_mag"]
         if not has_mag:
             rounds = 0
-            self.spin_ins_gun_mag_rounds.blockSignals(True)
-            self.spin_ins_gun_mag_rounds.setValue(0)
-            self.spin_ins_gun_mag_rounds.blockSignals(False)
         elif rounds == 0:
             rounds = gstate["mag_capacity"]
-            self.spin_ins_gun_mag_rounds.blockSignals(True)
-            self.spin_ins_gun_mag_rounds.setValue(rounds)
-            self.spin_ins_gun_mag_rounds.blockSignals(False)
-
-        set_gun_state(
-            items[row],
-            comps[row],
-            has_mag=has_mag,
-            rounds_in_mag=rounds,
-            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
-            safe=self.chk_ins_gun_safe.isChecked(),
-            racked=self.chk_ins_gun_racked.isChecked(),
-        )
-        self._update_single_row_display(row)
-
-    def _on_ins_gun_mag_rounds_edited(self):
-        if self._is_updating or not self.data:
-            return
-        row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
-        if not (0 <= row < len(items)):
-            return
-        gstate = get_gun_state(items[row], comps[row])
-        is_direct = (gstate["feed_type"] == "Direct")
-        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
-        rounds = self.spin_ins_gun_mag_rounds.value()
-        set_gun_state(
-            items[row],
-            comps[row],
-            has_mag=has_mag,
-            rounds_in_mag=rounds,
-            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
-            safe=self.chk_ins_gun_safe.isChecked(),
-            racked=self.chk_ins_gun_racked.isChecked(),
-        )
-        self._update_single_row_display(row)
-
-    def _on_ins_gun_refill_mag(self):
-        row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
-        if not (0 <= row < len(items)):
-            return
-        gstate = get_gun_state(items[row], comps[row])
-        has_mag = True
-        rounds = gstate["mag_capacity"]
-
-        self.chk_ins_gun_has_mag.blockSignals(True)
-        self.chk_ins_gun_has_mag.setChecked(True)
-        self.chk_ins_gun_has_mag.blockSignals(False)
-
-        self.spin_ins_gun_mag_rounds.setEnabled(True)
         self.spin_ins_gun_mag_rounds.blockSignals(True)
         self.spin_ins_gun_mag_rounds.setValue(rounds)
         self.spin_ins_gun_mag_rounds.blockSignals(False)
+        self._sync_gun_from_ui()
 
-        set_gun_state(
-            items[row],
-            comps[row],
-            has_mag=has_mag,
-            rounds_in_mag=rounds,
-            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
-            safe=self.chk_ins_gun_safe.isChecked(),
-            racked=self.chk_ins_gun_racked.isChecked(),
-        )
-        self._update_single_row_display(row)
+    def _on_ins_gun_refill_mag(self):
+        row = self.table.currentRow()
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= row < len(items)):
+            return
+        gstate = get_gun_state(items[row], comps[row])
+        self.chk_ins_gun_has_mag.blockSignals(True)
+        self.chk_ins_gun_has_mag.setChecked(True)
+        self.chk_ins_gun_has_mag.blockSignals(False)
+        self.spin_ins_gun_mag_rounds.setEnabled(True)
+        self.spin_ins_gun_mag_rounds.blockSignals(True)
+        self.spin_ins_gun_mag_rounds.setValue(gstate["mag_capacity"])
+        self.spin_ins_gun_mag_rounds.blockSignals(False)
+        self._sync_gun_from_ui()
 
     def _on_ins_gun_eject_mag(self):
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
         if not (0 <= row < len(items)):
             return
         self.chk_ins_gun_has_mag.blockSignals(True)
         self.chk_ins_gun_has_mag.setChecked(False)
         self.chk_ins_gun_has_mag.blockSignals(False)
-
         self.spin_ins_gun_mag_rounds.setEnabled(False)
         self.spin_ins_gun_mag_rounds.blockSignals(True)
         self.spin_ins_gun_mag_rounds.setValue(0)
         self.spin_ins_gun_mag_rounds.blockSignals(False)
-
-        set_gun_state(
-            items[row],
-            comps[row],
-            has_mag=False,
-            rounds_in_mag=0,
-            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
-            safe=self.chk_ins_gun_safe.isChecked(),
-            racked=self.chk_ins_gun_racked.isChecked(),
-        )
-        self._update_single_row_display(row)
-
-    def _on_ins_gun_chamber_changed(self):
-        if self._is_updating or not self.data:
-            return
-        row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
-        if not (0 <= row < len(items)):
-            return
-        gstate = get_gun_state(items[row], comps[row])
-        is_direct = (gstate["feed_type"] == "Direct")
-        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
-        ch_idx = self.combo_ins_gun_chamber.currentIndex()
-        set_gun_state(
-            items[row],
-            comps[row],
-            has_mag=has_mag,
-            rounds_in_mag=self.spin_ins_gun_mag_rounds.value(),
-            round_in_chamber=ch_idx,
-            safe=self.chk_ins_gun_safe.isChecked(),
-            racked=self.chk_ins_gun_racked.isChecked(),
-        )
-        self._update_single_row_display(row)
-
-    def _on_ins_gun_racked_changed(self):
-        if self._is_updating or not self.data:
-            return
-        row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
-        if not (0 <= row < len(items)):
-            return
-        gstate = get_gun_state(items[row], comps[row])
-        is_direct = (gstate["feed_type"] == "Direct")
-        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
-        set_gun_state(
-            items[row],
-            comps[row],
-            has_mag=has_mag,
-            rounds_in_mag=self.spin_ins_gun_mag_rounds.value(),
-            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
-            safe=self.chk_ins_gun_safe.isChecked(),
-            racked=self.chk_ins_gun_racked.isChecked(),
-        )
-        self._update_single_row_display(row)
-
-    def _on_ins_gun_safe_changed(self):
-        if self._is_updating or not self.data:
-            return
-        row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
-        if not (0 <= row < len(items)):
-            return
-        gstate = get_gun_state(items[row], comps[row])
-        is_direct = (gstate["feed_type"] == "Direct")
-        has_mag = True if is_direct else self.chk_ins_gun_has_mag.isChecked()
-        set_gun_state(
-            items[row],
-            comps[row],
-            has_mag=has_mag,
-            rounds_in_mag=self.spin_ins_gun_mag_rounds.value(),
-            round_in_chamber=self.combo_ins_gun_chamber.currentIndex(),
-            safe=self.chk_ins_gun_safe.isChecked(),
-            racked=self.chk_ins_gun_racked.isChecked(),
-        )
-        self._update_single_row_display(row)
+        self._sync_gun_from_ui()
 
     def _on_ins_cond_edited(self):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
+        items = self.data.get("items") or []
         if 0 <= row < len(items):
             items[row]["condition"] = self.spin_ins_cond.value() / 100.0
             self._update_single_row_display(row)
@@ -1177,7 +1039,7 @@ class ItemsTab(QWidget):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
+        items = self.data.get("items") or []
         if 0 <= row < len(items):
             items[row]["label"] = self.txt_ins_label.text().strip()
             item_tbl = self.table.item(row, 7)
@@ -1188,7 +1050,7 @@ class ItemsTab(QWidget):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
+        items = self.data.get("items") or []
         if 0 <= row < len(items):
             fav = self.chk_ins_fav.isChecked()
             items[row]["favourited"] = fav
@@ -1200,14 +1062,13 @@ class ItemsTab(QWidget):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
+        items = self.data.get("items") or []
         if not (0 <= row < len(items)):
             return
         item_id = items[row].get("id", "")
         if not item_id:
             return
-        is_checked = self.chk_ins_container.isChecked()
-        if is_checked:
+        if self.chk_ins_container.isChecked():
             CUSTOM_CONTAINER_IDS.add(item_id)
             CUSTOM_NON_CONTAINER_IDS.discard(item_id)
             DYNAMIC_CONTAINER_IDS.add(item_id)
@@ -1225,8 +1086,8 @@ class ItemsTab(QWidget):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
             return
 
@@ -1272,7 +1133,7 @@ class ItemsTab(QWidget):
             self.lbl_add_stat.setText("Liquid Contents:")
             self.spin_add_cond.setVisible(False)
             def_contents = meta.get("defaultContents", [])
-            cap = float(meta.get("capacity", 100.0))
+            cap = safe_float(meta.get("capacity"), 100.0)
             if def_contents:
                 descr = ", ".join(f"{s['liquidId']} ({s['amount']:.0f})" for s in def_contents)
                 self.lbl_add_preview.setText(f"Preset [{len(def_contents)}]: {descr} ({cap:.0f} ml)")
@@ -1311,7 +1172,7 @@ class ItemsTab(QWidget):
             self.lbl_add_stat.setText("Condition (%):")
             self.spin_add_cond.setVisible(True)
             self.spin_add_cond.setValue(100.0)
-            weight = meta.get("weight", 1.0)
+            weight = safe_float(meta.get("weight"), 1.0)
             self.lbl_add_preview.setText(f"Base Weight: {weight:.2f} kg")
             self.lbl_add_preview.setVisible(True)
 
@@ -1332,15 +1193,9 @@ class ItemsTab(QWidget):
             slot = 0
             wear_slot = None
 
-        meta = get_item_meta(item_id)
-        is_liq = is_liquid_container(item_id)
-        is_bat = is_battery_item(item_id)
-        is_mag = is_magazine_item(item_id)
-        is_gun = is_gun_item(item_id)
-
-        if is_liq:
+        if is_liquid_container(item_id):
             add_item(self.data, item_id, condition=1.0, slot=slot, wear_slot=wear_slot)
-        elif is_bat:
+        elif is_battery_item(item_id):
             cond = self.spin_add_cond.value() / 100.0
             b_type = "largebattery" if item_id == "gravbag" else "mediumbattery"
             add_item(self.data, item_id, condition=cond, slot=slot, wear_slot=wear_slot, battery_type=b_type)
@@ -1356,83 +1211,45 @@ class ItemsTab(QWidget):
         if not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
-        comps = self.data.get("itemComponents", [])
-        if 0 <= row < len(items):
-            orig = items[row]
-            orig_comp = comps[row] if row < len(comps) else {}
-            item_id = orig.get("id", "splint")
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= row < len(items)):
+            return
 
-            if is_liquid_container(item_id, orig_comp):
-                lstate = get_liquid_state(orig, orig_comp)
-                add_item(
-                    self.data,
-                    item_id=item_id,
-                    condition=orig.get("condition", 1.0),
-                    slot=orig.get("slot", 0),
-                    wear_slot=orig.get("wearSlot"),
-                    label=orig.get("label", ""),
-                    swatch=orig.get("swatch", 0),
-                    liquid_stack=lstate["stack"],
-                )
-            elif is_battery_item(item_id, orig_comp):
-                bstate = get_battery_state(orig, orig_comp)
-                add_item(
-                    self.data,
-                    item_id=item_id,
-                    condition=orig.get("condition", 1.0),
-                    slot=orig.get("slot", 0),
-                    wear_slot=orig.get("wearSlot"),
-                    label=orig.get("label", ""),
-                    swatch=orig.get("swatch", 0),
-                    battery_type=bstate["battery_type"],
-                )
-            elif is_magazine_item(item_id, orig_comp):
-                mstate = get_magazine_state(orig, orig_comp)
-                add_item(
-                    self.data,
-                    item_id=item_id,
-                    condition=orig.get("condition", 1.0),
-                    slot=orig.get("slot", 0),
-                    wear_slot=orig.get("wearSlot"),
-                    label=orig.get("label", ""),
-                    swatch=orig.get("swatch", 0),
-                    ammo_rounds=mstate["rounds"],
-                )
-            elif is_gun_item(item_id, orig_comp):
-                gstate = get_gun_state(orig, orig_comp)
-                add_item(
-                    self.data,
-                    item_id=item_id,
-                    condition=orig.get("condition", 1.0),
-                    slot=orig.get("slot", 0),
-                    wear_slot=orig.get("wearSlot"),
-                    label=orig.get("label", ""),
-                    swatch=orig.get("swatch", 0),
-                    has_mag=gstate["has_mag"],
-                    rounds_in_mag=gstate["rounds_in_mag"],
-                    round_in_chamber=gstate["round_in_chamber"],
-                )
-            else:
-                add_item(
-                    self.data,
-                    item_id=item_id,
-                    condition=orig.get("condition", 1.0),
-                    slot=orig.get("slot", 0),
-                    wear_slot=orig.get("wearSlot"),
-                    label=orig.get("label", ""),
-                    swatch=orig.get("swatch", 0),
-                )
+        orig = items[row]
+        orig_comp = comps[row] if row < len(comps) else {}
+        item_id = str(orig.get("id") or "splint")
+        kwargs = {
+            "item_id": item_id,
+            "condition": safe_float(orig.get("condition"), 1.0),
+            "slot": safe_int(orig.get("slot"), 0),
+            "wear_slot": orig.get("wearSlot"),
+            "label": str(orig.get("label") or ""),
+            "swatch": safe_int(orig.get("swatch"), 0),
+        }
 
-            self._update_container_filter_options()
-            self._update_destination_options()
-            self.populate_table()
+        if is_liquid_container(item_id, orig_comp):
+            kwargs["liquid_stack"] = get_liquid_state(orig, orig_comp)["stack"]
+        elif is_battery_item(item_id, orig_comp):
+            kwargs["battery_type"] = get_battery_state(orig, orig_comp)["battery_type"]
+        elif is_magazine_item(item_id, orig_comp):
+            kwargs["ammo_rounds"] = get_magazine_state(orig, orig_comp)["rounds"]
+        elif is_gun_item(item_id, orig_comp):
+            gstate = get_gun_state(orig, orig_comp)
+            kwargs["has_mag"] = gstate["has_mag"]
+            kwargs["rounds_in_mag"] = gstate["rounds_in_mag"]
+            kwargs["round_in_chamber"] = gstate["round_in_chamber"]
+
+        add_item(self.data, **kwargs)
+        self._update_container_filter_options()
+        self._update_destination_options()
+        self.populate_table()
 
     def _on_delete(self):
         if not self.data:
             return
         row = self.table.currentRow()
-        items = self.data.get("items", [])
+        items = self.data.get("items") or []
         if not (0 <= row < len(items)):
             return
 
@@ -1442,7 +1259,7 @@ class ItemsTab(QWidget):
 
         if children_indices:
             child_names = [items[c].get("id", "") for c in children_indices]
-            items_str = "\n".join(f"  • {name}" for name in child_names[:8])
+            items_str = "\n".join(f"  - {name}" for name in child_names[:8])
             if len(child_names) > 8:
                 items_str += f"\n  ...and {len(child_names) - 8} more"
 
@@ -1454,7 +1271,7 @@ class ItemsTab(QWidget):
                 f"What would you like to do with its contents?"
             )
 
-            btn_del_all = msg.addButton("Delete Container & Contents", QMessageBox.ButtonRole.DestructiveRole)
+            btn_del_all = msg.addButton("Delete Container and Contents", QMessageBox.ButtonRole.DestructiveRole)
             btn_move = msg.addButton("Move Contents to Slot 0", QMessageBox.ButtonRole.ActionRole)
             btn_cancel = msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
 
@@ -1470,8 +1287,7 @@ class ItemsTab(QWidget):
                     items[c]["wearSlot"] = None
                 remove_item(self.data, row)
             elif clicked == btn_del_all:
-                all_to_del = sorted([row] + children_indices, reverse=True)
-                for idx in all_to_del:
+                for idx in sorted([row] + children_indices, reverse=True):
                     remove_item(self.data, idx)
         else:
             remove_item(self.data, row)
@@ -1485,14 +1301,17 @@ class ItemsTab(QWidget):
         if not self.data:
             return
 
-        items = self.data.get("items", [])
+        items = self.data.get("items") or []
         orphan_indices = get_orphaned_indices(items)
         if not orphan_indices:
-            QMessageBox.information(self, "No Orphans", "No orphaned items found!")
+            QMessageBox.information(self, "No Orphans", "No orphaned items found.")
             return
 
-        orphan_names = [f"[{i}] {items[i].get('id')} ({items[i].get('wearSlot') or items[i].get('slot')})" for i in orphan_indices]
-        names_str = "\n".join(f"  • {n}" for n in orphan_names[:8])
+        orphan_names = [
+            f"[{i}] {items[i].get('id')} ({items[i].get('wearSlot') or items[i].get('slot')})"
+            for i in orphan_indices
+        ]
+        names_str = "\n".join(f"  - {n}" for n in orphan_names[:8])
         if len(orphan_names) > 8:
             names_str += f"\n  ...and {len(orphan_names) - 8} more"
 
@@ -1511,9 +1330,9 @@ class ItemsTab(QWidget):
 
         btn_box = QHBoxLayout()
         btn_move = QPushButton("Move All to Selected Destination")
-        btn_move.setStyleSheet("font-weight: bold; background-color: #2e7d32; color: white;")
+        btn_move.setStyleSheet("background-color: #059669; color: white; font-weight: 600;")
         btn_del = QPushButton("Delete All Orphaned Items")
-        btn_del.setStyleSheet("background-color: #c62828; color: white;")
+        btn_del.setStyleSheet("background-color: #b91c1c; color: white;")
         btn_cancel = QPushButton("Cancel")
 
         btn_box.addWidget(btn_move)

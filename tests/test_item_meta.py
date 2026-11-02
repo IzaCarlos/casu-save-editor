@@ -348,3 +348,29 @@ def test_slot_1_modded_save_no_orphans():
     assert len(orphans) == 0
 
 
+def test_type_safety_helpers():
+    from core.constants import INT32_MAX, INT32_MIN, safe_int, safe_float, safe_bool, parse_dynamic_value
+
+    assert safe_int(None, 5) == 5
+    assert safe_int("42") == 42
+    assert safe_int(10**15) == INT32_MAX
+    assert safe_int(-(10**15)) == INT32_MIN
+    assert safe_int(float("nan"), 7) == 7
+
+    assert safe_float(None, 1.5) == 1.5
+    assert safe_float(float("inf"), 2.0) == 2.0
+    assert safe_float(150.0, 0.0, 0.0, 100.0) == 100.0
+
+    assert safe_bool(None, True) is True
+    assert safe_bool("yes") is True
+    assert safe_bool("false") is False
+
+    # Preserves previous value's type when editing custom fields
+    assert parse_dynamic_value("12", 5.0) == 12.0
+    assert isinstance(parse_dynamic_value("12", 5.0), float)
+    assert parse_dynamic_value("99", 1) == 99
+    assert isinstance(parse_dynamic_value("99", 1), int)
+    assert parse_dynamic_value("true", False) is True
+
+
+

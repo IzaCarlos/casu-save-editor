@@ -130,20 +130,30 @@ def heal_limbs(data: dict) -> None:
 
 def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
     prosthetic_id = prosthetic_id.strip() if prosthetic_id else ""
-    if prosthetic_id in ("steelprosthesis", "peglimb", "peo"):
-        force = 0.5 if prosthetic_id == "peo" else (0.2 if prosthetic_id == "steelprosthesis" else -0.15)
-        armor = 0.25 if prosthetic_id == "steelprosthesis" else 0.0
+    prev = limb.get("prostheticInfo")
+    if not isinstance(prev, dict):
+        prev = {}
+    if prosthetic_id:
+        if prosthetic_id == "peo":
+            force, armor = 0.5, 0.0
+        elif prosthetic_id == "steelprosthesis":
+            force, armor = 0.2, 0.25
+        elif prosthetic_id == "peglimb":
+            force, armor = -0.15, 0.0
+        else:
+            force = float(prev.get("forceChange", 0.2))
+            armor = float(prev.get("armorChange", 0.0))
         limb["prostheticInfo"] = {
             "hasProsthetic": True,
             "itemId": prosthetic_id,
             "forceChange": force,
             "armorChange": armor,
             "destroyItem": prosthetic_id,
-            "appearancePath": "",
-            "maxHoles": 0,
-            "r": 0.0,
-            "g": 0.0,
-            "b": 0.0,
+            "appearancePath": str(prev.get("appearancePath", "")),
+            "maxHoles": int(prev.get("maxHoles", 0)),
+            "r": float(prev.get("r", 0.0)),
+            "g": float(prev.get("g", 0.0)),
+            "b": float(prev.get("b", 0.0)),
         }
         limb["dismembered"] = False
         limb["bleedAmount"] = 0.0

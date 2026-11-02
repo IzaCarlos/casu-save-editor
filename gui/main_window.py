@@ -1,5 +1,6 @@
 import os
 from PyQt6.QtWidgets import (
+    QApplication,
     QMainWindow,
     QWidget,
     QVBoxLayout,
@@ -12,11 +13,12 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QFrame,
     QComboBox,
+    QStackedWidget,
 )
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
 
-from core.constants import VERSION
+from core.constants import VERSION, safe_int
 from core.save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
 from core.modifier import full_heal_everything
 from core.config import list_saves, get_save_directory, set_save_directory
@@ -27,50 +29,59 @@ from gui.tab_raw_json import RawJsonTab
 
 
 DARK_STYLE = """
-QMainWindow {
-    background-color: #12131a;
+QMainWindow, QDialog {
+    background-color: #11131a;
     color: #e2e8f0;
 }
 QWidget {
-    background-color: #12131a;
     color: #e2e8f0;
     font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
     font-size: 13px;
 }
+QLabel, QCheckBox, QFrame {
+    background: transparent;
+}
+QScrollArea, QStackedWidget {
+    background: transparent;
+    border: none;
+}
 QGroupBox {
-    border: 1px solid #282a36;
+    border: 1px solid #262938;
     border-radius: 8px;
-    margin-top: 10px;
-    padding: 12px;
+    margin-top: 14px;
+    padding: 14px 12px 10px 12px;
     font-weight: 600;
     color: #93c5fd;
-    background-color: #181924;
+    background-color: #181b26;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
-    left: 12px;
+    subcontrol-position: top left;
+    left: 10px;
+    top: 1px;
     padding: 0 6px;
-    background-color: #181924;
+    background: transparent;
+    color: #93c5fd;
 }
 QPushButton {
-    background-color: #242636;
+    background-color: #232637;
     color: #f8fafc;
-    border: 1px solid #373a50;
+    border: 1px solid #353950;
     border-radius: 6px;
     padding: 6px 14px;
     font-weight: 500;
 }
 QPushButton:hover {
-    background-color: #313448;
+    background-color: #2f334a;
     border-color: #6366f1;
 }
 QPushButton:pressed {
-    background-color: #1c1d2a;
+    background-color: #1b1d2b;
 }
 QPushButton:disabled {
-    background-color: #1a1b24;
+    background-color: #181a24;
     color: #64748b;
-    border-color: #262835;
+    border-color: #242736;
 }
 QPushButton#saveBtn {
     background-color: #059669;
@@ -90,91 +101,127 @@ QPushButton#healBtn {
 QPushButton#healBtn:hover {
     background-color: #14b8a6;
 }
+QPushButton#saveBtn:disabled, QPushButton#healBtn:disabled {
+    background-color: #181a24;
+    color: #64748b;
+    border-color: #242736;
+}
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
-    background-color: #1e202e;
+    background-color: #1c1f2e;
     color: #f8fafc;
-    border: 1px solid #33364a;
+    border: 1px solid #32364d;
     border-radius: 6px;
     padding: 4px 8px;
     min-height: 22px;
+    selection-background-color: #4f46e5;
+    selection-color: #ffffff;
 }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
     border-color: #6366f1;
+    background-color: #202436;
+}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: transparent;
+}
+QCheckBox {
+    spacing: 8px;
+    color: #e2e8f0;
+}
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #3b3f58;
+    border-radius: 4px;
+    background-color: #1c1f2e;
+}
+QCheckBox::indicator:hover {
+    border-color: #6366f1;
+}
+QCheckBox::indicator:checked {
+    background-color: #4f46e5;
+    border-color: #818cf8;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 22px;
 }
 QComboBox QAbstractItemView {
-    background-color: #1e202e;
-    selection-background-color: #313448;
+    background-color: #1c1f2e;
+    selection-background-color: #31354d;
     selection-color: #f8fafc;
     color: #f8fafc;
-    border: 1px solid #33364a;
+    border: 1px solid #32364d;
     outline: none;
 }
 QTableWidget {
-    background-color: #161722;
-    alternate-background-color: #1a1b26;
-    gridline-color: #282a3a;
-    border: 1px solid #2c2f42;
+    background-color: #151722;
+    alternate-background-color: #191c28;
+    gridline-color: #262938;
+    border: 1px solid #282c3e;
     border-radius: 6px;
-    selection-background-color: #3b4261;
+    selection-background-color: #373d5c;
     selection-color: #ffffff;
 }
 QHeaderView::section {
-    background-color: #1e202e;
+    background-color: #1c1f2e;
     color: #94a3b8;
     padding: 6px 8px;
     border: none;
-    border-bottom: 1px solid #2c2f42;
+    border-bottom: 1px solid #282c3e;
     font-weight: 600;
 }
 QPlainTextEdit {
-    background-color: #0f1017;
+    background-color: #0e1017;
     color: #f8fafc;
-    border: 1px solid #282a36;
+    border: 1px solid #262938;
     border-radius: 6px;
     font-family: 'Consolas', 'Cascadia Code', monospace;
 }
 QTabWidget::pane {
-    border: 1px solid #282a3a;
+    border: 1px solid #262938;
     border-radius: 8px;
-    background-color: #151620;
+    background-color: #141620;
     top: -1px;
 }
 QTabBar::tab {
-    background-color: #1b1c28;
+    background-color: #191c28;
     color: #94a3b8;
     padding: 8px 18px;
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
-    margin-right: 3px;
+    margin-right: 4px;
     font-weight: 500;
 }
 QTabBar::tab:hover {
     color: #f8fafc;
-    background-color: #242636;
+    background-color: #232637;
 }
 QTabBar::tab:selected {
-    background-color: #2b2e42;
+    background-color: #282c40;
     color: #ffffff;
     font-weight: 600;
     border-bottom: 2px solid #818cf8;
 }
 QStatusBar {
-    background-color: #0e0f15;
+    background-color: #0d0f14;
     color: #64748b;
-    border-top: 1px solid #1e202e;
+    border-top: 1px solid #1c1f2e;
 }
 QScrollBar:vertical {
-    background: #14151e;
+    background: #13151f;
     width: 10px;
     border-radius: 5px;
 }
 QScrollBar::handle:vertical {
-    background: #2e3146;
+    background: #2c3044;
     border-radius: 5px;
     min-height: 20px;
 }
 QScrollBar::handle:vertical:hover {
-    background: #474b68;
+    background: #434866;
 }
 """
 
@@ -182,8 +229,11 @@ QScrollBar::handle:vertical:hover {
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyle("Fusion")
         self.setWindowTitle(f"Casualties Unknown - Save Editor v{VERSION}")
-        self.resize(1020, 780)
+        self.resize(1060, 780)
         self.setStyleSheet(DARK_STYLE)
         self.setAcceptDrops(True)
 
@@ -200,22 +250,20 @@ class MainWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(12, 12, 12, 12)
+        main_layout.setContentsMargins(14, 12, 14, 12)
         main_layout.setSpacing(10)
 
-        # Top Navigation & Control Bar
         header = QHBoxLayout()
         header.setSpacing(8)
 
-        # Save Slot Selector
         header.addWidget(QLabel("Save Slot:"))
         self.combo_save_slot = QComboBox()
-        self.combo_save_slot.setMinimumWidth(220)
+        self.combo_save_slot.setMinimumWidth(230)
         self.combo_save_slot.currentIndexChanged.connect(self._on_save_slot_selected)
         header.addWidget(self.combo_save_slot)
 
-        self.btn_save_dir = QPushButton("📂 Saves Folder")
-        self.btn_save_dir.setToolTip("Configure game save folder path (QoL mod / custom installs)")
+        self.btn_save_dir = QPushButton("Saves Folder...")
+        self.btn_save_dir.setToolTip("Configure game save folder path (QoL mod or custom directory)")
         self.btn_save_dir.clicked.connect(self._on_choose_save_dir)
         header.addWidget(self.btn_save_dir)
 
@@ -224,7 +272,6 @@ class MainWindow(QMainWindow):
         self.btn_open.clicked.connect(self._on_open_file)
         header.addWidget(self.btn_open)
 
-        # Hidden backwards-compatibility button for test fixtures
         self.btn_load_active = QPushButton("Load Active")
         self.btn_load_active.setVisible(False)
         self.btn_load_active.clicked.connect(self._on_load_active)
@@ -232,15 +279,14 @@ class MainWindow(QMainWindow):
 
         header.addStretch()
 
-        # Action Buttons
-        self.btn_quick_heal = QPushButton("✚ Quick Heal")
+        self.btn_quick_heal = QPushButton("Quick Heal")
         self.btn_quick_heal.setObjectName("healBtn")
         self.btn_quick_heal.setEnabled(False)
         self.btn_quick_heal.setToolTip("Full heal for vitals, blood, and all 15 limbs (Ctrl+H)")
         self.btn_quick_heal.clicked.connect(self._on_quick_heal)
         header.addWidget(self.btn_quick_heal)
 
-        self.btn_save = QPushButton("💾 Save")
+        self.btn_save = QPushButton("Save")
         self.btn_save.setObjectName("saveBtn")
         self.btn_save.setEnabled(False)
         self.btn_save.setToolTip("Overwrite active save file with auto-backup (Ctrl+S)")
@@ -261,50 +307,120 @@ class MainWindow(QMainWindow):
 
         main_layout.addLayout(header)
 
-        # File Status Chip & Drop Indicator
         self.drop_frame = QFrame()
-        self.drop_frame.setFrameShape(QFrame.Shape.StyledPanel)
-        self.drop_frame.setStyleSheet("""
-            QFrame {
-                background-color: #1a1c28;
-                border: 1px solid #2e3146;
-                border-radius: 6px;
-                padding: 6px 12px;
-            }
-        """)
+        self.drop_frame.setObjectName("dropBanner")
+        self._restore_drop_banner()
         drop_layout = QHBoxLayout(self.drop_frame)
-        drop_layout.setContentsMargins(4, 4, 4, 4)
+        drop_layout.setContentsMargins(6, 4, 6, 4)
 
-        self.lbl_drop = QLabel("Drag & drop any .sv save file here, or select a slot above.")
+        self.lbl_drop = QLabel("Drag and drop any .sv save file here, or select a save slot above.")
         self.lbl_drop.setStyleSheet("color: #94a3b8; font-weight: 500;")
         drop_layout.addWidget(self.lbl_drop)
 
         drop_layout.addStretch()
-        self.lbl_file_meta = QLabel("")
-        self.lbl_file_meta.setStyleSheet("color: #818cf8; font-weight: 600;")
+        self.lbl_file_meta = QLabel("No file loaded")
+        self.lbl_file_meta.setStyleSheet("color: #64748b; font-weight: 600;")
         drop_layout.addWidget(self.lbl_file_meta)
 
         main_layout.addWidget(self.drop_frame)
 
-        # Tabs
+        self.content_stack = QStackedWidget()
+
+        # Index 0: Unloaded / Empty state with skeleton preview
+        self.empty_state_widget = self._build_empty_state()
+        self.content_stack.addWidget(self.empty_state_widget)
+
+        # Index 1: Editor tabs
         self.tabs = QTabWidget()
         self.tab_overview = OverviewTab()
         self.tab_items = ItemsTab()
         self.tab_limbs = LimbsTab()
         self.tab_raw_json = RawJsonTab()
 
-        self.tabs.addTab(self.tab_overview, "Overview & Vitals")
-        self.tabs.addTab(self.tab_items, "Inventory & Items")
-        self.tabs.addTab(self.tab_limbs, "Limbs & Body Parts")
-        self.tabs.addTab(self.tab_raw_json, "Raw JSON Editor")
+        self.tabs.addTab(self.tab_overview, "Overview")
+        self.tabs.addTab(self.tab_items, "Inventory")
+        self.tabs.addTab(self.tab_limbs, "Limbs")
+        self.tabs.addTab(self.tab_raw_json, "Raw JSON")
 
         self.tabs.currentChanged.connect(self._on_tab_changed)
-        main_layout.addWidget(self.tabs)
+        self.content_stack.addWidget(self.tabs)
 
-        # Status Bar
+        self.content_stack.setCurrentIndex(0)
+        main_layout.addWidget(self.content_stack, stretch=1)
+
         self.status = QStatusBar()
         self.setStatusBar(self.status)
-        self.status.showMessage("Ready. Select a save slot or open a .sv file.")
+        self.status.showMessage("No save loaded. Select a save slot or open a .sv file.")
+
+    def _build_empty_state(self) -> QWidget:
+        wrapper = QFrame()
+        wrapper.setStyleSheet("""
+            QFrame#emptyCard {
+                background-color: #141620;
+                border: 1px solid #262938;
+                border-radius: 8px;
+            }
+            QFrame#skeletonBar {
+                background-color: #1c1f2e;
+                border-radius: 4px;
+            }
+        """)
+        wrapper.setObjectName("emptyCard")
+        outer = QVBoxLayout(wrapper)
+        outer.setContentsMargins(40, 40, 40, 40)
+        outer.setSpacing(18)
+        outer.addStretch(1)
+
+        title = QLabel("No Save File Loaded")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setStyleSheet("font-size: 18px; font-weight: 600; color: #f8fafc;")
+        outer.addWidget(title)
+
+        sub = QLabel(
+            "Select a detected save slot from the top bar, browse for a .sv file, or drop a save file anywhere in this window."
+        )
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sub.setWordWrap(True)
+        sub.setStyleSheet("color: #94a3b8; font-size: 13px;")
+        outer.addWidget(sub)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        btn_browse = QPushButton("Open .sv File...")
+        btn_browse.clicked.connect(self._on_open_file)
+        btn_row.addWidget(btn_browse)
+
+        btn_folder = QPushButton("Change Saves Folder...")
+        btn_folder.clicked.connect(self._on_choose_save_dir)
+        btn_row.addWidget(btn_folder)
+        btn_row.addStretch()
+        outer.addLayout(btn_row)
+
+        self.quick_slots_layout = QHBoxLayout()
+        self.quick_slots_layout.setSpacing(8)
+        outer.addLayout(self.quick_slots_layout)
+
+        # Skeleton placeholder bars for unloaded visual state
+        skel_container = QWidget()
+        skel_container.setMaximumWidth(560)
+        skel_v = QVBoxLayout(skel_container)
+        skel_v.setSpacing(8)
+        for width_pct in (100, 85, 70):
+            bar = QFrame()
+            bar.setObjectName("skeletonBar")
+            bar.setFixedHeight(12)
+            if width_pct < 100:
+                bar.setMaximumWidth(int(520 * width_pct / 100))
+            skel_v.addWidget(bar)
+
+        skel_wrap = QHBoxLayout()
+        skel_wrap.addStretch()
+        skel_wrap.addWidget(skel_container)
+        skel_wrap.addStretch()
+        outer.addLayout(skel_wrap)
+
+        outer.addStretch(1)
+        return wrapper
 
     def _init_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+S"), self, self._on_save)
@@ -323,18 +439,47 @@ class MainWindow(QMainWindow):
         else:
             self.combo_save_slot.addItem("- No saves found in folder -", "")
 
-        # Select currently loaded file if present
         if self.current_path:
-            idx = self.combo_save_slot.findData(self.current_path)
-            if idx >= 0:
-                self.combo_save_slot.setCurrentIndex(idx)
+            norm_curr = os.path.normcase(os.path.abspath(self.current_path))
+            matched_idx = -1
+            for i in range(self.combo_save_slot.count()):
+                item_path = self.combo_save_slot.itemData(i)
+                if item_path and os.path.normcase(os.path.abspath(item_path)) == norm_curr:
+                    matched_idx = i
+                    break
+            if matched_idx >= 0:
+                self.combo_save_slot.setCurrentIndex(matched_idx)
+            else:
+                ext_label = f"{os.path.basename(self.current_path)} (External)"
+                self.combo_save_slot.addItem(ext_label, self.current_path)
+                self.combo_save_slot.setCurrentIndex(self.combo_save_slot.count() - 1)
         else:
+            self.combo_save_slot.setPlaceholderText("Select a save slot...")
             self.combo_save_slot.setCurrentIndex(-1)
 
         self.combo_save_slot.blockSignals(False)
+        self._refresh_empty_state_slots()
+
+    def _refresh_empty_state_slots(self):
+        while self.quick_slots_layout.count():
+            item = self.quick_slots_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+        if not self._saves_cache:
+            return
+
+        self.quick_slots_layout.addStretch()
+        for s in self._saves_cache[:4]:
+            btn = QPushButton(f"Load {s['label']}")
+            path = s["path"]
+            btn.clicked.connect(lambda checked=False, p=path: self.load_file(p))
+            self.quick_slots_layout.addWidget(btn)
+        self.quick_slots_layout.addStretch()
 
     def _on_save_slot_selected(self, index: int):
-        if index < 0 or index >= len(self._saves_cache):
+        if index < 0:
             return
         save_path = self.combo_save_slot.itemData(index)
         if save_path and os.path.isfile(save_path):
@@ -348,16 +493,15 @@ class MainWindow(QMainWindow):
             self._refresh_save_slot_list()
             self.status.showMessage(f"Saves folder set to: {chosen}")
 
-    # Drag & Drop Handlers
     def dragEnterEvent(self, event: QDragEnterEvent):
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
             self.drop_frame.setStyleSheet("""
-                QFrame {
+                QFrame#dropBanner {
                     background-color: #1e293b;
-                    border: 2px dashed #10b981;
+                    border: 1px dashed #10b981;
                     border-radius: 6px;
-                    padding: 6px 12px;
+                    padding: 4px 10px;
                 }
             """)
         else:
@@ -377,11 +521,11 @@ class MainWindow(QMainWindow):
 
     def _restore_drop_banner(self):
         self.drop_frame.setStyleSheet("""
-            QFrame {
-                background-color: #1a1c28;
-                border: 1px solid #2e3146;
+            QFrame#dropBanner {
+                background-color: #181b26;
+                border: 1px solid #262938;
                 border-radius: 6px;
-                padding: 6px 12px;
+                padding: 4px 10px;
             }
         """)
 
@@ -395,21 +539,23 @@ class MainWindow(QMainWindow):
             self.tab_limbs.load_data(self.data)
             self.tab_raw_json.load_data(self.data)
 
+            self.content_stack.setCurrentIndex(1)
+
             self.btn_save.setEnabled(True)
             self.btn_save_as.setEnabled(True)
             self.btn_quick_heal.setEnabled(True)
             self.btn_restore.setEnabled(has_backup(path))
 
-            items_cnt = len(self.data.get("items", []))
-            limbs_cnt = len(self.data.get("limbs", []))
-            biome = self.data.get("biome", 1)
+            items_cnt = len(self.data.get("items") or [])
+            limbs_cnt = len(self.data.get("limbs") or [])
+            biome = safe_int(self.data.get("biome"), 1)
 
             file_size_kb = os.path.getsize(path) / 1024.0
-            self.lbl_drop.setText(f"📁 {os.path.basename(path)}  ({file_size_kb:.1f} KB)")
-            self.lbl_file_meta.setText(f"{items_cnt} items • {limbs_cnt} limbs • Biome {biome}")
+            self.lbl_drop.setText(f"{os.path.basename(path)} ({file_size_kb:.1f} KB)")
+            self.lbl_file_meta.setText(f"{items_cnt} items | {limbs_cnt} limbs | Biome {biome}")
+            self.lbl_file_meta.setStyleSheet("color: #818cf8; font-weight: 600;")
             self.status.showMessage(f"Loaded '{path}' successfully.")
 
-            # Update dropdown without re-triggering signal
             self._refresh_save_slot_list()
         except Exception as e:
             QMessageBox.critical(self, "Failed to Load Save", f"Could not decompress or parse save file:\n\n{e}")
@@ -418,9 +564,9 @@ class MainWindow(QMainWindow):
         if not self.data:
             return True
         curr_idx = self.tabs.currentIndex()
-        if curr_idx == 0:  # Overview
+        if curr_idx == 0:
             self.tab_overview.apply_data()
-        elif curr_idx == 3:  # Raw JSON
+        elif curr_idx == 3:
             if not self.tab_raw_json.apply_text_to_data():
                 return False
         return True
@@ -429,7 +575,6 @@ class MainWindow(QMainWindow):
         if not self.data:
             return
 
-        # Leaving previous tab
         if self.last_tab_idx == 0:
             self.tab_overview.apply_data()
         elif self.last_tab_idx == 3:
@@ -439,7 +584,6 @@ class MainWindow(QMainWindow):
                 self.tabs.blockSignals(False)
                 return
 
-        # Entering new tab
         if new_idx == 0:
             self.tab_overview.load_data(self.data)
         elif new_idx == 1:
@@ -464,7 +608,7 @@ class MainWindow(QMainWindow):
             self.load_file(path)
         else:
             QMessageBox.warning(
-                self, "Save Not Found", f"No active game save found at:\n{path}\n\nStart a run in Casualties Unknown first!"
+                self, "Save Not Found", f"No active game save found at:\n{path}\n\nStart a run in Casualties Unknown first."
             )
 
     def _on_save(self):
@@ -478,17 +622,16 @@ class MainWindow(QMainWindow):
             save_sv(self.data, self.current_path, backup=True)
             self.btn_restore.setEnabled(True)
 
-            # Visual animation feedback
             self.drop_frame.setStyleSheet("""
-                QFrame {
+                QFrame#dropBanner {
                     background-color: #064e3b;
                     border: 1px solid #10b981;
                     border-radius: 6px;
-                    padding: 6px 12px;
+                    padding: 4px 10px;
                 }
             """)
-            self.status.showMessage(f"✓ Saved '{self.current_path}' (backup updated).", 3000)
-            QTimer.singleShot(1800, self._restore_drop_banner)
+            self.status.showMessage(f"Saved '{self.current_path}' (backup updated).", 3000)
+            QTimer.singleShot(1500, self._restore_drop_banner)
         except Exception as e:
             QMessageBox.critical(self, "Save Error", f"Could not save file:\n\n{e}")
 
@@ -508,7 +651,7 @@ class MainWindow(QMainWindow):
                 self.current_path = path
                 self.btn_save.setEnabled(True)
                 self.btn_restore.setEnabled(has_backup(path))
-                self.status.showMessage(f"✓ Saved as '{path}'.", 3000)
+                self.status.showMessage(f"Saved as '{path}'.", 3000)
                 self._refresh_save_slot_list()
             except Exception as e:
                 QMessageBox.critical(self, "Save Error", f"Could not save file:\n\n{e}")
@@ -521,7 +664,7 @@ class MainWindow(QMainWindow):
         self.tab_limbs.load_data(self.data)
         if self.tabs.currentIndex() == 3:
             self.tab_raw_json.load_data(self.data)
-        self.status.showMessage("✚ Quick Full Heal applied to all vitals and limbs!", 3000)
+        self.status.showMessage("Full heal applied to all vitals and limbs.", 3000)
 
     def _on_restore_bak(self):
         if not self.current_path or not has_backup(self.current_path):
