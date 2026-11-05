@@ -8,9 +8,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QLabel,
     QComboBox,
-    QDoubleSpinBox,
-    QSpinBox,
-    QAbstractSpinBox,
     QHeaderView,
     QCompleter,
     QGroupBox,
@@ -19,8 +16,9 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QMessageBox,
     QDialog,
+    QMenu,
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QSize
 from PyQt6.QtGui import QColor, QBrush
 
 from core.constants import safe_int, safe_float, safe_bool
@@ -43,6 +41,7 @@ from core.item_meta import (
     refill_magazine,
     get_gun_state,
     set_gun_state,
+    refill_gun,
     calculate_item_weight,
     get_item_meta,
     is_liquid_container,
@@ -55,22 +54,9 @@ from core.item_meta import (
     DYNAMIC_CONTAINER_IDS,
 )
 from core.modifier import repair_all_items, add_item, remove_item
+from gui.widgets import int_spin, float_spin, get_item_icon
 
 ORPHAN_FILTER_TEXT = "Orphaned Items (Missing Container)"
-
-
-def _float_spin(min_v: float = 0.0, max_v: float = 100.0) -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    s.setRange(min_v, max_v)
-    return s
-
-
-def _int_spin(min_v: int = 0, max_v: int = 100) -> QSpinBox:
-    s = QSpinBox()
-    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    s.setRange(min_v, max_v)
-    return s
 
 
 class ItemsTab(QWidget):
@@ -97,10 +83,11 @@ class ItemsTab(QWidget):
         top_bar.addWidget(QLabel("Search:"))
         self.txt_filter = QLineEdit()
         self.txt_filter.setPlaceholderText("Filter by ID, label, liquid, or container...")
+        self.txt_filter.setClearButtonEnabled(True)
         self.txt_filter.textChanged.connect(self._apply_filter)
         top_bar.addWidget(self.txt_filter, 2)
 
-        self.lbl_total_weight = QLabel("Total Weight: 0.00 kg")
+        self.lbl_total_weight = QLabel("0 items | 0.00 kg")
         self.lbl_total_weight.setStyleSheet("font-weight: 600; color: #facc15; padding: 0 8px;")
         top_bar.addWidget(self.lbl_total_weight)
 
@@ -135,17 +122,24 @@ class ItemsTab(QWidget):
 
         self.table = QTableWidget()
         self.table.setColumnCount(9)
+        self.table.setIconSize(QSize(20, 20))
         self.table.setHorizontalHeaderLabels([
             "Idx", "Item ID", "Location / Container", "Condition / Liquids / Battery",
             "Weight", "Slot", "Wear Slot", "Label", "Fav"
         ])
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.ResizeToContents)
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_table_context_menu)
         splitter.addWidget(self.table)
 
         bottom_widget = QWidget()
@@ -158,6 +152,11 @@ class ItemsTab(QWidget):
         inspect_layout.setSpacing(8)
 
         ins_row1 = QHBoxLayout()
+        self.lbl_ins_icon = QLabel()
+        self.lbl_ins_icon.setFixedSize(24, 24)
+        self.lbl_ins_icon.setScaledContents(False)
+        ins_row1.addWidget(self.lbl_ins_icon)
+
         ins_row1.addWidget(QLabel("Item:"))
         self.lbl_ins_item = QLabel("- None -")
         self.lbl_ins_item.setStyleSheet("font-weight: 600; color: #34d399;")
@@ -224,7 +223,7 @@ class ItemsTab(QWidget):
         bat_layout.addWidget(self.combo_ins_bat_type, 2)
 
         bat_layout.addWidget(QLabel("Charge (%):"))
-        self.spin_ins_bat_charge = _float_spin(0.0, 100.0)
+        self.spin_ins_bat_charge = float_spin(0.0, 100.0)
         self.spin_ins_bat_charge.valueChanged.connect(self._on_ins_battery_changed)
         bat_layout.addWidget(self.spin_ins_bat_charge, 1)
 
@@ -245,7 +244,7 @@ class ItemsTab(QWidget):
         self.lbl_ins_mag_info = QLabel("Ammo Rounds:")
         mag_layout.addWidget(self.lbl_ins_mag_info)
 
-        self.spin_ins_mag_rounds = _int_spin(0, 100)
+        self.spin_ins_mag_rounds = int_spin(0, 100)
         self.spin_ins_mag_rounds.valueChanged.connect(self._on_ins_mag_rounds_edited)
         mag_layout.addWidget(self.spin_ins_mag_rounds)
 
@@ -273,7 +272,7 @@ class ItemsTab(QWidget):
         self.lbl_ins_gun_mag_rounds = QLabel("Rounds in Mag:")
         gun_row1.addWidget(self.lbl_ins_gun_mag_rounds)
 
-        self.spin_ins_gun_mag_rounds = _int_spin(0, 100)
+        self.spin_ins_gun_mag_rounds = int_spin(0, 100)
         self.spin_ins_gun_mag_rounds.valueChanged.connect(self._sync_gun_from_ui)
         gun_row1.addWidget(self.spin_ins_gun_mag_rounds)
 
@@ -311,7 +310,7 @@ class ItemsTab(QWidget):
         cond_layout.setContentsMargins(0, 0, 0, 0)
 
         cond_layout.addWidget(QLabel("Condition (%):"))
-        self.spin_ins_cond = _float_spin(0.0, 100.0)
+        self.spin_ins_cond = float_spin(0.0, 100.0)
         self.spin_ins_cond.setValue(100.0)
         self.spin_ins_cond.valueChanged.connect(self._on_ins_cond_edited)
         cond_layout.addWidget(self.spin_ins_cond)
@@ -361,12 +360,14 @@ class ItemsTab(QWidget):
         add_row1.addWidget(QLabel("Item:"))
         self.combo_add_item = QComboBox()
         self.combo_add_item.setEditable(True)
-        self.combo_add_item.addItems(ITEM_IDS)
+        self.combo_add_item.setIconSize(QSize(18, 18))
+        for item_id in ITEM_IDS:
+            self.combo_add_item.addItem(get_item_icon(item_id), item_id)
         item_comp = QCompleter(ITEM_IDS, self)
         item_comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         item_comp.setFilterMode(Qt.MatchFlag.MatchContains)
         self.combo_add_item.setCompleter(item_comp)
-        self.combo_add_item.currentIndexChanged.connect(self._on_add_item_selection_changed)
+        self.combo_add_item.currentTextChanged.connect(self._on_add_item_selection_changed)
         add_row1.addWidget(self.combo_add_item, 2)
 
         add_row1.addWidget(QLabel("Destination:"))
@@ -374,13 +375,57 @@ class ItemsTab(QWidget):
         add_row1.addWidget(self.combo_add_dest, 2)
         add_layout.addLayout(add_row1)
 
+        # Customizable liquid contents when spawning WaterContainerItems
+        self.frame_add_liquid = QFrame()
+        add_liq_layout = QVBoxLayout(self.frame_add_liquid)
+        add_liq_layout.setContentsMargins(0, 0, 0, 0)
+        add_liq_layout.setSpacing(4)
+
+        add_liq_hdr = QHBoxLayout()
+        self.lbl_add_liq_cap = QLabel("Liquids (0 / 0 ml):")
+        self.lbl_add_liq_cap.setStyleSheet("font-weight: 600; color: #38bdf8;")
+        add_liq_hdr.addWidget(self.lbl_add_liq_cap)
+
+        btn_add_liq_layer = QPushButton("Add Liquid")
+        btn_add_liq_layer.clicked.connect(self._on_spawn_add_liquid_row)
+        add_liq_hdr.addWidget(btn_add_liq_layer)
+
+        btn_add_liq_default = QPushButton("Default")
+        btn_add_liq_default.clicked.connect(self._on_spawn_reset_liquids)
+        add_liq_hdr.addWidget(btn_add_liq_default)
+
+        btn_add_liq_empty = QPushButton("Empty")
+        btn_add_liq_empty.clicked.connect(self._on_spawn_empty_liquids)
+        add_liq_hdr.addWidget(btn_add_liq_empty)
+        add_liq_layout.addLayout(add_liq_hdr)
+
+        self.table_add_liquids = QTableWidget()
+        self.table_add_liquids.setColumnCount(3)
+        self.table_add_liquids.setHorizontalHeaderLabels(["Liquid Type", "Amount (ml)", "Remove"])
+        self.table_add_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table_add_liquids.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.table_add_liquids.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table_add_liquids.setMaximumHeight(92)
+        add_liq_layout.addWidget(self.table_add_liquids)
+        self.frame_add_liquid.setVisible(False)
+        add_layout.addWidget(self.frame_add_liquid)
+
         self.add_row2 = QHBoxLayout()
         self.lbl_add_stat = QLabel("Condition (%):")
         self.add_row2.addWidget(self.lbl_add_stat)
 
-        self.spin_add_cond = _float_spin(0.0, 100.0)
+        self.combo_add_bat_type = QComboBox()
+        self.combo_add_bat_type.addItems(["smallbattery", "mediumbattery", "largebattery"])
+        self.combo_add_bat_type.setVisible(False)
+        self.add_row2.addWidget(self.combo_add_bat_type)
+
+        self.spin_add_cond = float_spin(0.0, 100.0)
         self.spin_add_cond.setValue(100.0)
         self.add_row2.addWidget(self.spin_add_cond)
+
+        self.spin_add_rounds = int_spin(0, 200)
+        self.spin_add_rounds.setVisible(False)
+        self.add_row2.addWidget(self.spin_add_rounds)
 
         self.lbl_add_preview = QLabel("")
         self.lbl_add_preview.setStyleSheet("color: #38bdf8;")
@@ -399,7 +444,7 @@ class ItemsTab(QWidget):
         bottom_layout.addWidget(self.add_box, 3)
 
         splitter.addWidget(bottom_widget)
-        splitter.setSizes([440, 180])
+        splitter.setSizes([430, 195])
         main_layout.addWidget(splitter)
 
     def load_data(self, data: dict):
@@ -414,7 +459,7 @@ class ItemsTab(QWidget):
         self.combo_filter_container.blockSignals(True)
         self.combo_filter_container.clear()
         self.combo_filter_container.addItem("All Items")
-        self.combo_filter_container.addItem("Held in Hands / Belt (Slots 0..)")
+        self.combo_filter_container.addItem("Held in Hands / Back (Slots 0..)")
         self.combo_filter_container.addItem("Worn Gear (Root)")
 
         if self.data:
@@ -523,12 +568,11 @@ class ItemsTab(QWidget):
             self.btn_fix_orphans.setVisible(False)
 
         total_weight = sum(calculate_item_weight(it) for it in items)
-        self.lbl_total_weight.setText(f"Total Weight: {total_weight:.2f} kg")
-
         self.table.setRowCount(len(items))
 
         filter_text = self.txt_filter.text().strip().lower()
         container_filter = self.combo_filter_container.currentText()
+        visible_count = 0
 
         for row, item in enumerate(items):
             comp = comps[row] if row < len(comps) else {}
@@ -551,7 +595,7 @@ class ItemsTab(QWidget):
             )
 
             matches_container = True
-            if container_filter == "Held in Hands / Belt (Slots 0..)":
+            if container_filter == "Held in Hands / Back (Slots 0..)":
                 matches_container = (safe_int(item.get("slot"), -1) >= 0 and depth == 0 and not is_orphan)
             elif container_filter == "Worn Gear (Root)":
                 matches_container = (safe_int(item.get("slot"), -1) < 0 and depth == 0 and not is_orphan)
@@ -561,13 +605,19 @@ class ItemsTab(QWidget):
                 target = container_filter[7:].split(" (")[0].strip()
                 matches_container = (h_info.get("parent_name") == target and not is_orphan)
 
-            self.table.setRowHidden(row, not (matches_text and matches_container))
+            hidden = not (matches_text and matches_container)
+            self.table.setRowHidden(row, hidden)
+            if not hidden:
+                visible_count += 1
 
             it_idx = QTableWidgetItem(str(row))
             it_idx.setFlags(it_idx.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, it_idx)
 
             it_id = QTableWidgetItem(item_id)
+            icon = get_item_icon(item_id)
+            if not icon.isNull():
+                it_id.setIcon(icon)
             if is_orphan:
                 it_id.setForeground(QBrush(QColor("#f87171")))
             elif h_info.get("is_container"):
@@ -601,6 +651,11 @@ class ItemsTab(QWidget):
             self.table.setItem(row, 7, QTableWidgetItem(label))
             self.table.setItem(row, 8, QTableWidgetItem("Yes" if safe_bool(item.get("favourited")) else "No"))
 
+        if visible_count == len(items):
+            self.lbl_total_weight.setText(f"{len(items)} items | {total_weight:.2f} kg")
+        else:
+            self.lbl_total_weight.setText(f"{visible_count}/{len(items)} items | {total_weight:.2f} kg")
+
         self._is_updating = False
 
     def _update_single_row_display(self, row: int):
@@ -624,10 +679,71 @@ class ItemsTab(QWidget):
             w_item.setText(f"{weight:.2f} kg")
 
         total_weight = sum(calculate_item_weight(it) for it in items)
-        self.lbl_total_weight.setText(f"Total Weight: {total_weight:.2f} kg")
+        self.lbl_total_weight.setText(f"{len(items)} items | {total_weight:.2f} kg")
 
     def _apply_filter(self):
         self.populate_table()
+
+    def _on_table_context_menu(self, pos):
+        if not self.data:
+            return
+        row = self.table.rowAt(pos.y())
+        if row < 0:
+            return
+        self.table.selectRow(row)
+
+        menu = QMenu(self)
+        act_repair = menu.addAction("Repair / Refill / Recharge")
+        act_dup = menu.addAction("Duplicate")
+        act_fav = menu.addAction("Toggle Favourite")
+        act_slot0 = menu.addAction("Move to Slot 0 (Right Hand)")
+        menu.addSeparator()
+        act_del = menu.addAction("Delete")
+
+        chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if chosen == act_repair:
+            self._repair_single_item(row)
+        elif chosen == act_dup:
+            self._on_duplicate()
+        elif chosen == act_fav:
+            items = self.data.get("items") or []
+            if 0 <= row < len(items):
+                items[row]["favourited"] = not safe_bool(items[row].get("favourited"))
+                self.populate_table()
+                self.table.selectRow(row)
+        elif chosen == act_slot0:
+            items = self.data.get("items") or []
+            if 0 <= row < len(items):
+                items[row]["slot"] = 0
+                items[row]["wearSlot"] = None
+                self._update_container_filter_options()
+                self._update_destination_options()
+                self.populate_table()
+                self.table.selectRow(row)
+        elif chosen == act_del:
+            self._on_delete()
+
+    def _repair_single_item(self, row: int):
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= row < len(items)):
+            return
+        item = items[row]
+        comp = comps[row] if row < len(comps) else {}
+        item["condition"] = 1.0
+        item_id = str(item.get("id") or "")
+        if is_liquid_container(item_id, comp):
+            refill_liquid(item, comp)
+        elif is_battery_item(item_id, comp):
+            bstate = get_battery_state(item, comp)
+            b_type = bstate["battery_type"] or ("largebattery" if item_id == "gravbag" else "mediumbattery")
+            set_battery_state(item, comp, b_type, 100.0)
+        elif is_magazine_item(item_id, comp):
+            refill_magazine(item, comp)
+        elif is_gun_item(item_id, comp):
+            refill_gun(item, comp)
+        self._update_single_row_display(row)
+        self._on_table_selection_changed()
 
     def _on_table_selection_changed(self):
         if self._is_updating or not self.data:
@@ -637,6 +753,7 @@ class ItemsTab(QWidget):
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
+            self.lbl_ins_icon.clear()
             self.lbl_ins_item.setText("- None -")
             self.lbl_ins_orphan_warn.setVisible(False)
             for f in (
@@ -657,6 +774,11 @@ class ItemsTab(QWidget):
         item_id = str(item.get("id") or "")
 
         self._is_updating = True
+        icon = get_item_icon(item_id)
+        if not icon.isNull():
+            self.lbl_ins_icon.setPixmap(icon.pixmap(24, 24))
+        else:
+            self.lbl_ins_icon.clear()
         self.lbl_ins_item.setText(f"[{row}] {item_id}")
 
         hierarchy = analyze_item_hierarchy(items)
@@ -784,15 +906,9 @@ class ItemsTab(QWidget):
 
         self._is_updating = False
 
-    def _populate_inspector_liquids(self, item: dict, comp: dict):
-        lstate = get_liquid_state(item, comp)
-        stack = lstate["stack"]
-        cap = lstate["capacity"]
-        total = lstate["total_amount"]
-        self.lbl_ins_liq_info.setText(f"Liquids ({total:.1f} / {cap:.0f} ml):")
-
-        self.table_liquids.blockSignals(True)
-        self.table_liquids.setRowCount(len(stack))
+    def _populate_liquid_table(self, table: QTableWidget, stack: list[dict], cap: float, on_edit, on_delete):
+        table.blockSignals(True)
+        table.setRowCount(len(stack))
 
         for s_idx, s in enumerate(stack):
             combo = QComboBox()
@@ -806,20 +922,34 @@ class ItemsTab(QWidget):
                 combo.setCurrentIndex(idx)
             else:
                 combo.setCurrentText(s["liquidId"])
-            combo.currentIndexChanged.connect(lambda _, r=s_idx: self._on_liquid_row_edited(r))
-            self.table_liquids.setCellWidget(s_idx, 0, combo)
+            combo.currentTextChanged.connect(lambda _, r=s_idx: on_edit(r))
+            table.setCellWidget(s_idx, 0, combo)
 
-            spin = _float_spin(0.0, cap)
-            spin.setValue(s["amount"])
-            spin.valueChanged.connect(lambda _, r=s_idx: self._on_liquid_row_edited(r))
-            self.table_liquids.setCellWidget(s_idx, 1, spin)
+            spin = float_spin(0.0, max(1.0, cap))
+            spin.setValue(safe_float(s["amount"], 0.0, 0.0, max(1.0, cap)))
+            spin.valueChanged.connect(lambda _, r=s_idx: on_edit(r))
+            table.setCellWidget(s_idx, 1, spin)
 
             btn_del = QPushButton("Remove")
             btn_del.setStyleSheet("color: #f87171; font-weight: 600; padding: 2px 6px;")
-            btn_del.clicked.connect(lambda _, r=s_idx: self._on_liquid_row_delete(r))
-            self.table_liquids.setCellWidget(s_idx, 2, btn_del)
+            btn_del.clicked.connect(lambda _, r=s_idx: on_delete(r))
+            table.setCellWidget(s_idx, 2, btn_del)
 
-        self.table_liquids.blockSignals(False)
+        table.blockSignals(False)
+
+    def _populate_inspector_liquids(self, item: dict, comp: dict):
+        lstate = get_liquid_state(item, comp)
+        stack = lstate["stack"]
+        cap = lstate["capacity"]
+        total = lstate["total_amount"]
+        self.lbl_ins_liq_info.setText(f"Liquids ({total:.1f} / {cap:.0f} ml):")
+        self._populate_liquid_table(
+            self.table_liquids,
+            stack,
+            cap,
+            self._on_liquid_row_edited,
+            self._on_liquid_row_delete,
+        )
 
     def _on_liquid_row_edited(self, row_idx: int):
         row = self.table.currentRow()
@@ -1111,6 +1241,69 @@ class ItemsTab(QWidget):
             self.populate_table()
             self.table.setCurrentCell(row, 1)
 
+    # --- Spawn Item Liquid Stack Helpers ---
+
+    def _collect_spawn_liquid_stack(self) -> list[dict]:
+        stack = []
+        for r in range(self.table_add_liquids.rowCount()):
+            combo = self.table_add_liquids.cellWidget(r, 0)
+            spin = self.table_add_liquids.cellWidget(r, 1)
+            if combo and spin:
+                liq = combo.currentText().strip()
+                amt = spin.value()
+                if liq and amt > 0.0:
+                    stack.append({"liquidId": liq, "amount": amt})
+        return stack
+
+    def _refresh_spawn_liquid_header(self):
+        item_id = self.combo_add_item.currentText().strip()
+        meta = get_item_meta(item_id)
+        cap = safe_float(meta.get("capacity"), 100.0)
+        total = sum(s["amount"] for s in self._collect_spawn_liquid_stack())
+        self.lbl_add_liq_cap.setText(f"Liquids ({total:.1f} / {cap:.0f} ml):")
+
+    def _set_spawn_liquid_stack(self, stack: list[dict]):
+        item_id = self.combo_add_item.currentText().strip()
+        meta = get_item_meta(item_id)
+        cap = safe_float(meta.get("capacity"), 100.0)
+        self._populate_liquid_table(
+            self.table_add_liquids,
+            stack,
+            cap,
+            lambda _r: self._refresh_spawn_liquid_header(),
+            self._on_spawn_delete_liquid_row,
+        )
+        self._refresh_spawn_liquid_header()
+
+    def _on_spawn_add_liquid_row(self):
+        item_id = self.combo_add_item.currentText().strip()
+        meta = get_item_meta(item_id)
+        cap = safe_float(meta.get("capacity"), 100.0)
+        stack = self._collect_spawn_liquid_stack()
+        rem = max(0.0, cap - sum(s["amount"] for s in stack))
+        stack.append({"liquidId": "water" if not stack else "saline", "amount": rem})
+        self._set_spawn_liquid_stack(stack)
+
+    def _on_spawn_delete_liquid_row(self, row_idx: int):
+        stack = self._collect_spawn_liquid_stack()
+        if 0 <= row_idx < len(stack):
+            stack.pop(row_idx)
+        self._set_spawn_liquid_stack(stack)
+
+    def _on_spawn_reset_liquids(self):
+        item_id = self.combo_add_item.currentText().strip()
+        meta = get_item_meta(item_id)
+        def_contents = meta.get("defaultContents", [])
+        if not def_contents:
+            def_liq = meta.get("defaultLiquid", "water")
+            cap = safe_float(meta.get("capacity"), 100.0)
+            def_amt = safe_float(meta.get("defaultLiquidAmount"), cap)
+            def_contents = [{"liquidId": def_liq, "amount": def_amt}]
+        self._set_spawn_liquid_stack([dict(s) for s in def_contents])
+
+    def _on_spawn_empty_liquids(self):
+        self._set_spawn_liquid_stack([])
+
     def _on_add_item_selection_changed(self):
         item_id = self.combo_add_item.currentText().strip()
         if not item_id:
@@ -1129,34 +1322,36 @@ class ItemsTab(QWidget):
                     self.combo_add_dest.setCurrentIndex(idx)
                     break
 
+        self.frame_add_liquid.setVisible(is_liq)
+        self.combo_add_bat_type.setVisible(is_bat)
+        self.spin_add_rounds.setVisible(is_mag)
+
         if is_liq:
-            self.lbl_add_stat.setText("Liquid Contents:")
+            self.lbl_add_stat.setVisible(False)
             self.spin_add_cond.setVisible(False)
-            def_contents = meta.get("defaultContents", [])
-            cap = safe_float(meta.get("capacity"), 100.0)
-            if def_contents:
-                descr = ", ".join(f"{s['liquidId']} ({s['amount']:.0f})" for s in def_contents)
-                self.lbl_add_preview.setText(f"Preset [{len(def_contents)}]: {descr} ({cap:.0f} ml)")
-            else:
-                self.lbl_add_preview.setText(f"Capacity: {cap:.0f} ml (Full)")
-            self.lbl_add_preview.setVisible(True)
+            self.lbl_add_preview.setVisible(False)
+            self._on_spawn_reset_liquids()
         elif is_bat:
-            self.lbl_add_stat.setText("Battery:")
+            self.lbl_add_stat.setVisible(True)
+            self.lbl_add_stat.setText("Charge (%):")
             self.spin_add_cond.setVisible(True)
             self.spin_add_cond.setValue(100.0)
             b_type = "largebattery" if item_id == "gravbag" else "mediumbattery"
-            self.lbl_add_preview.setText(f"Preset: {b_type} (100% Charge)")
-            self.lbl_add_preview.setVisible(True)
+            self.combo_add_bat_type.setCurrentText(b_type)
+            self.lbl_add_preview.setVisible(False)
         elif is_mag:
-            self.lbl_add_stat.setText("Ammo:")
-            self.spin_add_cond.setVisible(True)
-            self.spin_add_cond.setValue(100.0)
             m_info = MAGAZINE_DATA.get(item_id, {})
-            max_r = m_info.get("maxRounds", 30)
+            max_r = safe_int(m_info.get("maxRounds"), 30, 0)
             ri = m_info.get("roundItem", "ammo")
-            self.lbl_add_preview.setText(f"Preset: {max_r} rounds ({ri})")
+            self.lbl_add_stat.setVisible(True)
+            self.lbl_add_stat.setText("Rounds:")
+            self.spin_add_cond.setVisible(False)
+            self.spin_add_rounds.setRange(0, max(1, max_r))
+            self.spin_add_rounds.setValue(max_r)
+            self.lbl_add_preview.setText(f"Max {max_r} ({ri})")
             self.lbl_add_preview.setVisible(True)
         elif is_gun:
+            self.lbl_add_stat.setVisible(True)
             self.lbl_add_stat.setText("Durability (%):")
             self.spin_add_cond.setVisible(True)
             self.spin_add_cond.setValue(100.0)
@@ -1164,11 +1359,12 @@ class ItemsTab(QWidget):
             mc = g_info.get("magCapacity", 30)
             ri = g_info.get("roundItem", "round")
             if g_info.get("feedType") == "Direct":
-                self.lbl_add_preview.setText(f"Preset: Full Tube ({mc} {ri}) + Chambered Live Round")
+                self.lbl_add_preview.setText(f"Full Tube ({mc} {ri}) + Live Chamber")
             else:
-                self.lbl_add_preview.setText(f"Preset: Loaded Mag ({mc} {ri}) + Chambered Live Round")
+                self.lbl_add_preview.setText(f"Loaded Mag ({mc} {ri}) + Live Chamber")
             self.lbl_add_preview.setVisible(True)
         else:
+            self.lbl_add_stat.setVisible(True)
             self.lbl_add_stat.setText("Condition (%):")
             self.spin_add_cond.setVisible(True)
             self.spin_add_cond.setValue(100.0)
@@ -1194,11 +1390,17 @@ class ItemsTab(QWidget):
             wear_slot = None
 
         if is_liquid_container(item_id):
-            add_item(self.data, item_id, condition=1.0, slot=slot, wear_slot=wear_slot)
+            stack = self._collect_spawn_liquid_stack()
+            cond = 1.0 if sum(s["amount"] for s in stack) > 0.0 else 0.0
+            add_item(self.data, item_id, condition=cond, slot=slot, wear_slot=wear_slot, liquid_stack=stack)
         elif is_battery_item(item_id):
             cond = self.spin_add_cond.value() / 100.0
-            b_type = "largebattery" if item_id == "gravbag" else "mediumbattery"
+            b_type = self.combo_add_bat_type.currentText().strip() or (
+                "largebattery" if item_id == "gravbag" else "mediumbattery"
+            )
             add_item(self.data, item_id, condition=cond, slot=slot, wear_slot=wear_slot, battery_type=b_type)
+        elif is_magazine_item(item_id):
+            add_item(self.data, item_id, condition=1.0, slot=slot, wear_slot=wear_slot, ammo_rounds=self.spin_add_rounds.value())
         else:
             cond = self.spin_add_cond.value() / 100.0
             add_item(self.data, item_id, condition=cond, slot=slot, wear_slot=wear_slot)

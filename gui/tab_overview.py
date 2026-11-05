@@ -5,9 +5,6 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QLabel,
-    QDoubleSpinBox,
-    QSpinBox,
-    QAbstractSpinBox,
     QCheckBox,
     QPushButton,
     QScrollArea,
@@ -16,22 +13,7 @@ from PyQt6.QtWidgets import (
 from core.constants import INT32_MAX, safe_int, safe_float, safe_bool
 from core.modifier import unmark_cheated, full_heal_everything, clear_toxins_and_rads
 from core.item_meta import PAINKILLERS_COMP_KEY
-
-
-def _int_spin(min_v: int = 0, max_v: int = INT32_MAX) -> QSpinBox:
-    s = QSpinBox()
-    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    s.setRange(min_v, max_v)
-    return s
-
-
-def _float_spin(min_v: float = 0.0, max_v: float = 100.0, decimals: int = 2, step: float = 1.0) -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    s.setRange(min_v, max_v)
-    s.setDecimals(decimals)
-    s.setSingleStep(step)
-    return s
+from gui.widgets import int_spin, float_spin
 
 
 def _setup_two_col_grid(grid: QGridLayout) -> None:
@@ -97,31 +79,31 @@ class OverviewTab(QWidget):
         meta_grid.addWidget(self.chk_merc, 0, 2, 1, 2)
 
         meta_grid.addWidget(QLabel("Biome Layer:"), 1, 0)
-        self.spin_biome = _int_spin(1, 9999)
+        self.spin_biome = int_spin(1, 9999)
         meta_grid.addWidget(self.spin_biome, 1, 1)
 
         meta_grid.addWidget(QLabel("Endless Loops:"), 1, 2)
-        self.spin_loops = _int_spin(0, INT32_MAX)
+        self.spin_loops = int_spin(0, INT32_MAX)
         meta_grid.addWidget(self.spin_loops, 1, 3)
 
         meta_grid.addWidget(QLabel("Total Traveled:"), 2, 0)
-        self.spin_traveled = _int_spin(0, INT32_MAX)
+        self.spin_traveled = int_spin(0, INT32_MAX)
         meta_grid.addWidget(self.spin_traveled, 2, 1)
 
         meta_grid.addWidget(QLabel("Run Time (seconds):"), 2, 2)
-        self.spin_runtime = _float_spin(0.0, 1e9, decimals=1)
+        self.spin_runtime = float_spin(0.0, 1e9, decimals=1)
         meta_grid.addWidget(self.spin_runtime, 2, 3)
 
         meta_grid.addWidget(QLabel("Loot Rarity Multiplier:"), 3, 0)
-        self.spin_loot_rarity = _float_spin(0.0, 1000.0, decimals=2, step=0.1)
+        self.spin_loot_rarity = float_spin(0.0, 1000.0, decimals=2, step=0.1)
         meta_grid.addWidget(self.spin_loot_rarity, 3, 1)
 
         meta_grid.addWidget(QLabel("Trap Rarity Multiplier:"), 3, 2)
-        self.spin_trap_rarity = _float_spin(0.0, 1000.0, decimals=2, step=0.1)
+        self.spin_trap_rarity = float_spin(0.0, 1000.0, decimals=2, step=0.1)
         meta_grid.addWidget(self.spin_trap_rarity, 3, 3)
 
         meta_grid.addWidget(QLabel("Calories Consumed:"), 4, 0)
-        self.spin_calories = _int_spin(0, INT32_MAX)
+        self.spin_calories = int_spin(0, INT32_MAX)
         meta_grid.addWidget(self.spin_calories, 4, 1)
 
         layout.addWidget(meta_box)
@@ -131,7 +113,7 @@ class OverviewTab(QWidget):
         _setup_two_col_grid(char_grid)
 
         char_grid.addWidget(QLabel("Character ID (cId):"), 0, 0)
-        self.spin_cid = _int_spin(0, INT32_MAX)
+        self.spin_cid = int_spin(0, INT32_MAX)
         char_grid.addWidget(self.spin_cid, 0, 1)
 
         char_grid.addWidget(QLabel("Species / Type (character):"), 0, 2)
@@ -140,11 +122,11 @@ class OverviewTab(QWidget):
         char_grid.addWidget(self.combo_char_type, 0, 3)
 
         char_grid.addWidget(QLabel("Age:"), 1, 0)
-        self.spin_cage = _int_spin(0, 99999)
+        self.spin_cage = int_spin(0, 99999)
         char_grid.addWidget(self.spin_cage, 1, 1)
 
         char_grid.addWidget(QLabel("Height:"), 1, 2)
-        self.spin_cheight = _int_spin(0, 99999)
+        self.spin_cheight = int_spin(0, 99999)
         char_grid.addWidget(self.spin_cheight, 1, 3)
 
         layout.addWidget(char_box)
@@ -193,15 +175,15 @@ class OverviewTab(QWidget):
         skills_grid.setColumnStretch(5, 1)
 
         skills_grid.addWidget(QLabel("STR:"), 0, 0)
-        self.spin_str = _int_spin(1, 9999)
+        self.spin_str = int_spin(1, 9999)
         skills_grid.addWidget(self.spin_str, 0, 1)
 
         skills_grid.addWidget(QLabel("RES:"), 0, 2)
-        self.spin_res = _int_spin(1, 9999)
+        self.spin_res = int_spin(1, 9999)
         skills_grid.addWidget(self.spin_res, 0, 3)
 
         skills_grid.addWidget(QLabel("INT:"), 0, 4)
-        self.spin_int = _int_spin(1, 9999)
+        self.spin_int = int_spin(1, 9999)
         skills_grid.addWidget(self.spin_int, 0, 5)
 
         layout.addWidget(skills_box)
@@ -213,9 +195,9 @@ class OverviewTab(QWidget):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.addWidget(scroll)
 
-    def _add_stat(self, grid: QGridLayout, label: str, row: int, col: int, min_v: float, max_v: float) -> QDoubleSpinBox:
+    def _add_stat(self, grid: QGridLayout, label: str, row: int, col: int, min_v: float, max_v: float):
         grid.addWidget(QLabel(label), row, col)
-        spin = _float_spin(min_v, max_v, decimals=1)
+        spin = float_spin(min_v, max_v, decimals=1)
         grid.addWidget(spin, row, col + 1)
         return spin
 

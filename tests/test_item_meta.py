@@ -105,9 +105,9 @@ def test_all_six_inventory_slots_and_wear_slots():
     assert len(slot_dests) == 6
     assert [d["slot"] for d in slot_dests] == [0, 1, 2, 3, 4, 5]
     assert slot_dests[0]["label"] == "Slot 0 (Right Hand)"
-    assert slot_dests[3]["label"] == "Slot 3 (Belt 1)"
-    assert slot_dests[4]["label"] == "Slot 4 (Belt 2)"
-    assert slot_dests[5]["label"] == "Slot 5 (Belt 3)"
+    assert slot_dests[3]["label"] == "Slot 3 (Back 1)"
+    assert slot_dests[4]["label"] == "Slot 4 (Back 2)"
+    assert slot_dests[5]["label"] == "Slot 5 (Back 3)"
 
     wear_dests = [d for d in dests if d["wearSlot"] is not None]
     assert len(wear_dests) == len(WEAR_SLOT_DEFINITIONS)
@@ -123,13 +123,13 @@ def test_slots_3_4_5_container_hierarchy():
     ]
     hierarchy = analyze_item_hierarchy(items)
     assert len(hierarchy) == 4
-    assert hierarchy[0]["location_label"] == "Held (Slot 3 (Belt 1))"
-    assert hierarchy[1]["location_label"] == "Inside gravbag (Slot 3 (Belt 1))"
+    assert hierarchy[0]["location_label"] == "Held (Slot 3 (Back 1))"
+    assert hierarchy[1]["location_label"] == "Inside gravbag (Slot 3 (Back 1))"
     assert hierarchy[1]["depth"] == 1
     assert hierarchy[1]["parent_idx"] == 0
 
-    assert hierarchy[2]["location_label"] == "Held (Slot 5 (Belt 3))"
-    assert hierarchy[3]["location_label"] == "Inside trashbag (Slot 5 (Belt 3))"
+    assert hierarchy[2]["location_label"] == "Held (Slot 5 (Back 3))"
+    assert hierarchy[3]["location_label"] == "Inside trashbag (Slot 5 (Back 3))"
     assert hierarchy[3]["depth"] == 1
     assert hierarchy[3]["parent_idx"] == 2
 
@@ -283,8 +283,8 @@ def test_modded_container_and_wearable_detection():
     hierarchy = analyze_item_hierarchy(items)
     assert len(hierarchy) == 6
     assert not any(h["is_orphan"] for h in hierarchy)
-    assert hierarchy[0]["location_label"] == "Held (Slot 4 (Belt 2))"
-    assert hierarchy[1]["location_label"] == "Inside demonicpurse (Slot 4 (Belt 2))"
+    assert hierarchy[0]["location_label"] == "Held (Slot 4 (Back 2))"
+    assert hierarchy[1]["location_label"] == "Inside demonicpurse (Slot 4 (Back 2))"
     assert hierarchy[2]["location_label"] == "Worn (thighback)"
     assert hierarchy[3]["location_label"] == "Inside tacticalmaterialpouch (thighback)"
     assert hierarchy[4]["location_label"] == "Worn (customslot)"
@@ -298,7 +298,7 @@ def test_modded_container_and_wearable_detection():
     # Available destinations should include modded containers and dynamic wear slots
     dests = get_available_destinations(items)
     dest_labels = [d["label"] for d in dests]
-    assert "Inside demonicpurse (Slot 4 (Belt 2))" in dest_labels
+    assert "Inside demonicpurse (Slot 4 (Back 2))" in dest_labels
     assert "Inside tacticalmaterialpouch (Worn: thighback)" in dest_labels
     assert "Worn: Customslot" in dest_labels
 

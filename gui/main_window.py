@@ -45,10 +45,13 @@ QScrollArea, QStackedWidget {
     background: transparent;
     border: none;
 }
+QScrollArea > QWidget > QWidget {
+    background-color: #141620;
+}
 QGroupBox {
     border: 1px solid #262938;
     border-radius: 8px;
-    margin-top: 14px;
+    margin-top: 12px;
     padding: 14px 12px 10px 12px;
     font-weight: 600;
     color: #93c5fd;
@@ -57,11 +60,14 @@ QGroupBox {
 QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;
-    left: 10px;
-    top: 1px;
+    left: 12px;
+    top: 2px;
     padding: 0 6px;
-    background: transparent;
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #141620, stop:0.52 #141620, stop:0.53 #181b26, stop:1 #181b26);
     color: #93c5fd;
+}
+QGroupBox QGroupBox::title {
+    background-color: #181b26;
 }
 QPushButton {
     background-color: #232637;
@@ -233,7 +239,7 @@ class MainWindow(QMainWindow):
         if app is not None:
             app.setStyle("Fusion")
         self.setWindowTitle(f"Casualties Unknown - Save Editor v{VERSION}")
-        self.resize(1060, 780)
+        self.resize(1200, 800)
         self.setStyleSheet(DARK_STYLE)
         self.setAcceptDrops(True)
 

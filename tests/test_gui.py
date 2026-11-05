@@ -144,7 +144,7 @@ def test_species_order(qapp):
     assert [combo.itemText(i).split(": ")[1] for i in range(3)] == ["Experiment", "Milky", "Dune"]
 
 
-def test_gui_slot_destinations_and_belt_slots(qapp):
+def test_gui_slot_destinations_and_back_slots(qapp):
     win = MainWindow()
     data = {
         "items": [
@@ -160,17 +160,17 @@ def test_gui_slot_destinations_and_belt_slots(qapp):
     # destination list contains all 6 slots
     add_items_text = [t.combo_add_dest.itemText(i) for i in range(t.combo_add_dest.count())]
     assert "Slot 0 (Right Hand)" in add_items_text
-    assert "Slot 3 (Belt 1)" in add_items_text
-    assert "Slot 4 (Belt 2)" in add_items_text
-    assert "Slot 5 (Belt 3)" in add_items_text
+    assert "Slot 3 (Back 1)" in add_items_text
+    assert "Slot 4 (Back 2)" in add_items_text
+    assert "Slot 5 (Back 3)" in add_items_text
 
-    # select item and change destination to Slot 3 (Belt 1)
+    # select item and change destination to Slot 3 (Back 1)
     t.table.setCurrentCell(0, 1)
     t._on_table_selection_changed()
 
-    belt_idx = t.combo_ins_dest.findText("Slot 3 (Belt 1)")
-    assert belt_idx >= 0
-    t.combo_ins_dest.setCurrentIndex(belt_idx)
+    back_idx = t.combo_ins_dest.findText("Slot 3 (Back 1)")
+    assert back_idx >= 0
+    t.combo_ins_dest.setCurrentIndex(back_idx)
     t._on_ins_dest_changed()
 
     assert data["items"][0]["slot"] == 3
@@ -396,6 +396,74 @@ def test_gui_null_fields_and_custom_prosthetic(qapp):
     assert data["limbs"][0]["prostheticInfo"]["hasProsthetic"] is True
     assert data["limbs"][0]["prostheticInfo"]["itemId"] == "demonic_arm_prosthetic"
     assert win.tab_limbs.combo_prosthetic.currentIndex() == 4
+
+
+def test_gui_no_wheel_on_spinboxes(qapp):
+    from PyQt6.QtCore import QPointF, Qt
+    from PyQt6.QtGui import QWheelEvent
+    from PyQt6.QtCore import QPoint
+
+    win = MainWindow()
+    spin = win.tab_overview.spin_biome
+    spin.setValue(5)
+    ev = QWheelEvent(
+        QPointF(5, 5),
+        QPointF(5, 5),
+        QPoint(0, 120),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    spin.wheelEvent(ev)
+    assert ev.isAccepted() is False
+    assert spin.value() == 5
+
+
+def test_gui_spawn_custom_water_container_and_icons(qapp):
+    from gui.widgets import get_item_icon
+
+    assert not get_item_icon("splint").isNull()
+    assert get_item_icon("totally_modded_item_xyz").isNull()
+
+    win = MainWindow()
+    data = {"items": [], "itemComponents": [], "limbs": [], "body": {}}
+    win.tab_items.load_data(data)
+    t = win.tab_items
+
+    idx = t.combo_add_item.findText("lrd")
+    assert idx >= 0
+    t.combo_add_item.setCurrentIndex(idx)
+    t._on_add_item_selection_changed()
+    assert not t.frame_add_liquid.isHidden()
+
+    # Customize spawned liquid to saline 50 ml before adding
+    t._set_spawn_liquid_stack([{"liquidId": "saline", "amount": 50.0}])
+    t._on_add_item()
+
+    assert len(data["items"]) == 1
+    assert data["items"][0]["id"] == "lrd"
+    w_key = "WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+    assert data["itemComponents"][0][w_key]["stack"] == [{"liquidId": "saline", "amount": 50.0}]
+
+
+def test_gui_paperdoll_species_and_selection(qapp):
+    win = MainWindow()
+    data = {
+        "character": 2,  # Dune
+        "items": [],
+        "itemComponents": [],
+        "limbs": [{"skinHealth": 100.0, "muscleHealth": 100.0} for _ in range(15)],
+        "body": {},
+    }
+    win.tab_limbs.load_data(data)
+    assert win.tab_limbs.paperdoll.species == 2
+    assert "Dune" in win.tab_limbs.doll_box.title()
+
+    win.tab_limbs._on_paperdoll_limb_clicked(5)
+    assert win.tab_limbs.table.currentRow() == 5
+
 
 
 

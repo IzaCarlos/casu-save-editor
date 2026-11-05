@@ -36,18 +36,18 @@ SLOT_NAMES = {
     0: "Slot 0 (Right Hand)",
     1: "Slot 1 (Left Hand)",
     2: "Slot 2 (Mouth)",
-    3: "Slot 3 (Belt 1)",
-    4: "Slot 4 (Belt 2)",
-    5: "Slot 5 (Belt 3)",
+    3: "Slot 3 (Back 1)",
+    4: "Slot 4 (Back 2)",
+    5: "Slot 5 (Back 3)",
 }
 
 SLOT_DEFINITIONS = [
     {"label": "Slot 0 (Right Hand)", "slot": 0, "wearSlot": None},
     {"label": "Slot 1 (Left Hand)", "slot": 1, "wearSlot": None},
     {"label": "Slot 2 (Mouth)", "slot": 2, "wearSlot": None},
-    {"label": "Slot 3 (Belt 1)", "slot": 3, "wearSlot": None},
-    {"label": "Slot 4 (Belt 2)", "slot": 4, "wearSlot": None},
-    {"label": "Slot 5 (Belt 3)", "slot": 5, "wearSlot": None},
+    {"label": "Slot 3 (Back 1)", "slot": 3, "wearSlot": None},
+    {"label": "Slot 4 (Back 2)", "slot": 4, "wearSlot": None},
+    {"label": "Slot 5 (Back 3)", "slot": 5, "wearSlot": None},
 ]
 
 WEAR_SLOT_DEFINITIONS = [

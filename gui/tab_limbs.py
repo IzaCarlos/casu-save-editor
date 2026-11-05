@@ -11,9 +11,6 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QLabel,
     QCheckBox,
-    QDoubleSpinBox,
-    QSpinBox,
-    QAbstractSpinBox,
     QLineEdit,
     QSplitter,
     QInputDialog,
@@ -22,8 +19,10 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
 
-from core.constants import LIMB_NAMES, INT32_MAX, safe_int, safe_float, safe_bool, parse_dynamic_value
+from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool, parse_dynamic_value
 from core.modifier import heal_limbs, set_limb_prosthetic
+from gui.widgets import int_spin, float_spin
+from gui.paperdoll import PaperdollWidget
 
 INSPECTOR_LIMB_KEYS = {
     "prostheticInfo",
@@ -40,21 +39,6 @@ INSPECTOR_LIMB_KEYS = {
     "shrapnel",
     "infectionAmount",
 }
-
-
-def _float_spin(min_v: float = 0.0, max_v: float = 100.0) -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    s.setRange(min_v, max_v)
-    s.setDecimals(1)
-    return s
-
-
-def _int_spin(min_v: int = 0, max_v: int = INT32_MAX) -> QSpinBox:
-    s = QSpinBox()
-    s.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-    s.setRange(min_v, max_v)
-    return s
 
 
 class LimbsTab(QWidget):
@@ -93,20 +77,37 @@ class LimbsTab(QWidget):
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
-        left_widget = QWidget()
-        left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_pane = QWidget()
+        left_pane_layout = QVBoxLayout(left_pane)
+        left_pane_layout.setContentsMargins(0, 0, 0, 0)
+        left_pane_layout.setSpacing(8)
+
+        self.doll_box = QGroupBox("Wound View")
+        doll_layout = QVBoxLayout(self.doll_box)
+        doll_layout.setContentsMargins(8, 12, 8, 8)
+        doll_layout.setSpacing(4)
+
+        self.paperdoll = PaperdollWidget()
+        self.paperdoll.limb_selected.connect(self._on_paperdoll_limb_clicked)
+        doll_layout.addWidget(self.paperdoll, 1)
+
+        left_pane_layout.addWidget(self.doll_box, 1)
 
         self.table = QTableWidget()
-        self.table.setColumnCount(10)
-        self.table.setHorizontalHeaderLabels([
-            "Limb", "Skin HP", "Muscle HP", "Broken", "Dislocated", "Bleed", "Pain", "Dismembered", "Prosthetic", "Shrapnel"
-        ])
+        self.table.setColumnCount(4)
+        self.table.setHorizontalHeaderLabels(["Limb", "Skin", "Muscle", "Status"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table.cellChanged.connect(self._on_cell_changed)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
-        left_layout.addWidget(self.table)
-        splitter.addWidget(left_widget)
+        left_pane_layout.addWidget(self.table, 1)
+
+        splitter.addWidget(left_pane)
 
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
@@ -141,32 +142,32 @@ class LimbsTab(QWidget):
         health_grid.setColumnStretch(3, 1)
 
         health_grid.addWidget(QLabel("Skin Health:"), 0, 0)
-        self.spin_skin = _float_spin(0.0, 100.0)
+        self.spin_skin = float_spin(0.0, 100.0, decimals=1)
         self.spin_skin.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(self.spin_skin, 0, 1)
 
         health_grid.addWidget(QLabel("Muscle Health:"), 0, 2)
-        self.spin_muscle = _float_spin(0.0, 100.0)
+        self.spin_muscle = float_spin(0.0, 100.0, decimals=1)
         self.spin_muscle.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(self.spin_muscle, 0, 3)
 
         health_grid.addWidget(QLabel("Bleed Amount:"), 1, 0)
-        self.spin_bleed = _float_spin(0.0, 100.0)
+        self.spin_bleed = float_spin(0.0, 100.0, decimals=1)
         self.spin_bleed.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(self.spin_bleed, 1, 1)
 
         health_grid.addWidget(QLabel("Pain:"), 1, 2)
-        self.spin_pain = _float_spin(0.0, 100.0)
+        self.spin_pain = float_spin(0.0, 100.0, decimals=1)
         self.spin_pain.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(self.spin_pain, 1, 3)
 
         health_grid.addWidget(QLabel("Shrapnel:"), 2, 0)
-        self.spin_shrapnel = _int_spin(0, 9999)
+        self.spin_shrapnel = int_spin(0, 9999)
         self.spin_shrapnel.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(self.spin_shrapnel, 2, 1)
 
         health_grid.addWidget(QLabel("Infection:"), 2, 2)
-        self.spin_infection = _float_spin(0.0, 100.0)
+        self.spin_infection = float_spin(0.0, 100.0, decimals=1)
         self.spin_infection.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(self.spin_infection, 2, 3)
 
@@ -187,19 +188,19 @@ class LimbsTab(QWidget):
 
         self.chk_dismembered = QCheckBox("Dismembered")
         self.chk_dismembered.stateChanged.connect(self._on_inspector_flag_changed)
-        cond_layout.addWidget(self.chk_dismembered, 0, 2)
+        cond_layout.addWidget(self.chk_dismembered, 1, 0)
 
         self.chk_splinted = QCheckBox("Splinted")
         self.chk_splinted.stateChanged.connect(self._on_inspector_flag_changed)
-        cond_layout.addWidget(self.chk_splinted, 1, 0)
+        cond_layout.addWidget(self.chk_splinted, 1, 1)
 
         self.chk_infected = QCheckBox("Infected")
         self.chk_infected.stateChanged.connect(self._on_inspector_flag_changed)
-        cond_layout.addWidget(self.chk_infected, 1, 1)
+        cond_layout.addWidget(self.chk_infected, 2, 0)
 
         self.chk_blocked_bleed = QCheckBox("Blocked Bleeding (Tourniquet)")
         self.chk_blocked_bleed.stateChanged.connect(self._on_inspector_flag_changed)
-        cond_layout.addWidget(self.chk_blocked_bleed, 1, 2)
+        cond_layout.addWidget(self.chk_blocked_bleed, 2, 1)
 
         ins_box_layout.addWidget(cond_box)
 
@@ -227,6 +228,11 @@ class LimbsTab(QWidget):
         self.txt_pros_id.setPlaceholderText("e.g. steelprosthesis or mod_prosthetic_id")
         self.txt_pros_id.textChanged.connect(self._on_custom_pros_id_changed)
         p_row2.addWidget(self.txt_pros_id, 1)
+
+        self.btn_apply_pros_chain = QPushButton("Apply to Whole Arm / Leg")
+        self.btn_apply_pros_chain.setToolTip("Apply or clear this prosthetic across the entire arm or leg (matches in-game AttachProsthetic)")
+        self.btn_apply_pros_chain.clicked.connect(self._on_apply_prosthetic_chain)
+        p_row2.addWidget(self.btn_apply_pros_chain)
         pros_layout.addLayout(p_row2)
 
         ins_box_layout.addWidget(pros_box)
@@ -260,14 +266,47 @@ class LimbsTab(QWidget):
         right_scroll.setWidget(right_container)
         splitter.addWidget(right_scroll)
 
-        splitter.setSizes([560, 420])
+        splitter.setSizes([390, 760])
         layout.addWidget(splitter)
+
+    def _on_paperdoll_limb_clicked(self, idx: int):
+        if 0 <= idx < self.table.rowCount():
+            self.table.selectRow(idx)
+
+    def _sync_paperdoll(self):
+        if not self.data:
+            return
+        species = safe_int(self.data.get("character"), 0, 0, 2)
+        species_names = {0: "Experiment", 1: "Milky", 2: "Dune"}
+        self.doll_box.setTitle(f"Wound View ({species_names.get(species, 'Experiment')})")
+        self.paperdoll.set_data(
+            self.data.get("limbs") or [],
+            species=species,
+            selected_limb=max(0, self.table.currentRow()),
+        )
 
     def load_data(self, data: dict):
         self.data = data
         self.populate_table()
         if self.data and self.data.get("limbs"):
             self.table.selectRow(0)
+
+    def _limb_status_summary(self, limb: dict) -> str:
+        tags = []
+        pros_info = limb.get("prostheticInfo") or {}
+        if safe_bool(pros_info.get("hasProsthetic")):
+            tags.append(str(pros_info.get("itemId") or "prosthetic"))
+        if safe_bool(limb.get("dismembered")):
+            tags.append("Dismembered")
+        if safe_bool(limb.get("broken")):
+            tags.append("Broken")
+        if safe_bool(limb.get("dislocated")):
+            tags.append("Disloc")
+        if safe_float(limb.get("bleedAmount"), 0.0) > 0.0:
+            tags.append("Bleed")
+        if safe_bool(limb.get("infected")):
+            tags.append("Infected")
+        return ", ".join(tags) if tags else "OK"
 
     def populate_table(self):
         if not self.data:
@@ -286,7 +325,6 @@ class LimbsTab(QWidget):
             muscle_hp = safe_float(limb.get("muscleHealth"), 100.0, 0.0, 100.0)
 
             name_item = QTableWidgetItem(name)
-            name_item.setFlags(name_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             if is_dism:
                 name_item.setForeground(QBrush(QColor("#f87171")))
             elif is_brk or is_disl:
@@ -297,35 +335,30 @@ class LimbsTab(QWidget):
                 name_item.setForeground(QBrush(QColor("#34d399")))
             self.table.setItem(row, 0, name_item)
 
-            self.table.setItem(row, 1, QTableWidgetItem(f"{skin_hp:.1f}"))
-            self.table.setItem(row, 2, QTableWidgetItem(f"{muscle_hp:.1f}"))
-            self.table.setItem(row, 3, QTableWidgetItem("Yes" if is_brk else "No"))
-            self.table.setItem(row, 4, QTableWidgetItem("Yes" if is_disl else "No"))
-            self.table.setItem(row, 5, QTableWidgetItem(f"{safe_float(limb.get('bleedAmount'), 0.0):.1f}"))
-            self.table.setItem(row, 6, QTableWidgetItem(f"{safe_float(limb.get('pain'), 0.0):.1f}"))
+            self.table.setItem(row, 1, QTableWidgetItem(f"{skin_hp:.0f}%"))
+            self.table.setItem(row, 2, QTableWidgetItem(f"{muscle_hp:.0f}%"))
 
-            dism_item = QTableWidgetItem("Yes" if is_dism else "No")
+            status_str = self._limb_status_summary(limb)
+            st_item = QTableWidgetItem(status_str)
             if is_dism:
-                dism_item.setForeground(QBrush(QColor("#f87171")))
-            self.table.setItem(row, 7, dism_item)
-
-            pros_info = limb.get("prostheticInfo") or {}
-            has_pros = safe_bool(pros_info.get("hasProsthetic"))
-            pros_id = str(pros_info.get("itemId") or "") if has_pros else ""
-            pros_item = QTableWidgetItem(pros_id if has_pros else "None")
-            if has_pros:
-                pros_item.setForeground(QBrush(QColor("#38bdf8")))
-            self.table.setItem(row, 8, pros_item)
-
-            self.table.setItem(row, 9, QTableWidgetItem(str(safe_int(limb.get("shrapnel"), 0, 0))))
+                st_item.setForeground(QBrush(QColor("#f87171")))
+            elif safe_bool((limb.get("prostheticInfo") or {}).get("hasProsthetic")):
+                st_item.setForeground(QBrush(QColor("#38bdf8")))
+            elif status_str != "OK":
+                st_item.setForeground(QBrush(QColor("#fb923c")))
+            else:
+                st_item.setForeground(QBrush(QColor("#34d399")))
+            self.table.setItem(row, 3, st_item)
 
         self._is_updating = False
         self._on_selection_changed()
+        self._sync_paperdoll()
 
     def _on_selection_changed(self):
         if self._is_updating or not self.data:
             return
         row = self.table.currentRow()
+        self.paperdoll.set_selected_limb(row)
         limbs = self.data.get("limbs") or []
         if not (0 <= row < len(limbs)):
             self.lbl_selected_limb.setText("- Select a limb in table -")
@@ -463,32 +496,43 @@ class LimbsTab(QWidget):
 
         self._update_table_row(row)
 
+    def _on_apply_prosthetic_chain(self):
+        if not self.data:
+            return
+        row = self.table.currentRow()
+        limbs = self.data.get("limbs") or []
+        if not (0 <= row < len(limbs)):
+            return
+        chains = ((3, 4, 5), (6, 7, 8), (9, 10, 11), (12, 13, 14))
+        target_chain = next((c for c in chains if row in c), (row,))
+        pros_id = self.txt_pros_id.text().strip()
+        for idx in target_chain:
+            if 0 <= idx < len(limbs):
+                set_limb_prosthetic(limbs[idx], pros_id)
+                self._update_table_row(idx)
+        self._on_selection_changed()
+
     def _update_table_row(self, row: int):
         self._is_updating = True
         limb = self.data.get("limbs", [])[row]
-        self.table.setItem(row, 1, QTableWidgetItem(f"{safe_float(limb.get('skinHealth'), 100.0):.1f}"))
-        self.table.setItem(row, 2, QTableWidgetItem(f"{safe_float(limb.get('muscleHealth'), 100.0):.1f}"))
-        self.table.setItem(row, 3, QTableWidgetItem("Yes" if limb.get("broken") else "No"))
-        self.table.setItem(row, 4, QTableWidgetItem("Yes" if limb.get("dislocated") else "No"))
-        self.table.setItem(row, 5, QTableWidgetItem(f"{safe_float(limb.get('bleedAmount'), 0.0):.1f}"))
-        self.table.setItem(row, 6, QTableWidgetItem(f"{safe_float(limb.get('pain'), 0.0):.1f}"))
+        skin_hp = safe_float(limb.get("skinHealth"), 100.0, 0.0, 100.0)
+        muscle_hp = safe_float(limb.get("muscleHealth"), 100.0, 0.0, 100.0)
+        self.table.setItem(row, 1, QTableWidgetItem(f"{skin_hp:.0f}%"))
+        self.table.setItem(row, 2, QTableWidgetItem(f"{muscle_hp:.0f}%"))
 
-        dism = safe_bool(limb.get("dismembered"))
-        d_item = QTableWidgetItem("Yes" if dism else "No")
-        if dism:
-            d_item.setForeground(QBrush(QColor("#f87171")))
-        self.table.setItem(row, 7, d_item)
-
-        pros_info = limb.get("prostheticInfo") or {}
-        has_pros = safe_bool(pros_info.get("hasProsthetic"))
-        pros_id = str(pros_info.get("itemId") or "") if has_pros else ""
-        p_item = QTableWidgetItem(pros_id if has_pros else "None")
-        if has_pros:
-            p_item.setForeground(QBrush(QColor("#38bdf8")))
-        self.table.setItem(row, 8, p_item)
-
-        self.table.setItem(row, 9, QTableWidgetItem(str(safe_int(limb.get("shrapnel"), 0, 0))))
+        status_str = self._limb_status_summary(limb)
+        st_item = QTableWidgetItem(status_str)
+        if safe_bool(limb.get("dismembered")):
+            st_item.setForeground(QBrush(QColor("#f87171")))
+        elif safe_bool((limb.get("prostheticInfo") or {}).get("hasProsthetic")):
+            st_item.setForeground(QBrush(QColor("#38bdf8")))
+        elif status_str != "OK":
+            st_item.setForeground(QBrush(QColor("#fb923c")))
+        else:
+            st_item.setForeground(QBrush(QColor("#34d399")))
+        self.table.setItem(row, 3, st_item)
         self._is_updating = False
+        self.paperdoll.update()
 
     def _on_custom_cell_changed(self, row, col):
         if self._is_updating or not self.data or col != 1:
