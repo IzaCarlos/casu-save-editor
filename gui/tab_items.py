@@ -17,11 +17,12 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QDialog,
     QMenu,
+    QInputDialog,
 )
 from PyQt6.QtCore import Qt, QSize
-from PyQt6.QtGui import QColor, QBrush
+from PyQt6.QtGui import QColor, QBrush, QPixmap, QIcon
 
-from core.constants import safe_int, safe_float, safe_bool
+from core.constants import safe_int, safe_float, safe_bool, SWATCH_COLORS, SWATCH_NAMES, parse_dynamic_value
 from core.item_db import ITEM_IDS
 from core.item_meta import (
     LIQUID_IDS,
@@ -327,6 +328,16 @@ class ItemsTab(QWidget):
         self.txt_ins_label.textChanged.connect(self._on_ins_label_edited)
         common_layout.addWidget(self.txt_ins_label)
 
+        common_layout.addWidget(QLabel("Swatch:"))
+        self.combo_ins_swatch = QComboBox()
+        for sw_idx, sw_name in enumerate(SWATCH_NAMES):
+            pm = QPixmap(12, 12)
+            r, g, b = SWATCH_COLORS[sw_idx]
+            pm.fill(QColor(r, g, b))
+            self.combo_ins_swatch.addItem(QIcon(pm), sw_name)
+        self.combo_ins_swatch.currentIndexChanged.connect(self._on_ins_swatch_changed)
+        common_layout.addWidget(self.combo_ins_swatch)
+
         self.chk_ins_fav = QCheckBox("Favourited")
         self.chk_ins_fav.stateChanged.connect(self._on_ins_fav_edited)
         common_layout.addWidget(self.chk_ins_fav)
@@ -337,6 +348,36 @@ class ItemsTab(QWidget):
         common_layout.addWidget(self.chk_ins_container)
 
         inspect_layout.addWidget(self.frame_ins_common)
+
+        # Generic itemComponents inspector for modded / multi-component items
+        self.frame_ins_components = QGroupBox("Components (Raw / Modded)")
+        comp_box_layout = QVBoxLayout(self.frame_ins_components)
+        comp_box_layout.setContentsMargins(8, 12, 8, 8)
+        comp_box_layout.setSpacing(6)
+
+        self.table_components = QTableWidget()
+        self.table_components.setColumnCount(3)
+        self.table_components.setHorizontalHeaderLabels(["Component", "Field", "Value"])
+        self.table_components.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table_components.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.table_components.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table_components.verticalHeader().setVisible(False)
+        self.table_components.setMaximumHeight(110)
+        self.table_components.cellChanged.connect(self._on_component_cell_changed)
+        comp_box_layout.addWidget(self.table_components)
+
+        comp_btn_row = QHBoxLayout()
+        btn_add_comp_field = QPushButton("Add Component Field")
+        btn_add_comp_field.clicked.connect(self._on_add_component_field)
+        comp_btn_row.addWidget(btn_add_comp_field)
+
+        btn_del_comp_field = QPushButton("Delete Field")
+        btn_del_comp_field.clicked.connect(self._on_del_component_field)
+        comp_btn_row.addWidget(btn_del_comp_field)
+        comp_btn_row.addStretch()
+        comp_box_layout.addLayout(comp_btn_row)
+
+        inspect_layout.addWidget(self.frame_ins_components)
         inspect_layout.addStretch()
 
         for f in (
@@ -346,6 +387,7 @@ class ItemsTab(QWidget):
             self.frame_ins_gun,
             self.frame_ins_cond,
             self.frame_ins_common,
+            self.frame_ins_components,
         ):
             f.setVisible(False)
         self.combo_ins_dest.setEnabled(False)
@@ -612,6 +654,12 @@ class ItemsTab(QWidget):
 
             it_idx = QTableWidgetItem(str(row))
             it_idx.setFlags(it_idx.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            swatch = safe_int(item.get("swatch"), 0, 0, 7)
+            if swatch > 0:
+                sr, sg, sb = SWATCH_COLORS[swatch]
+                it_idx.setForeground(QBrush(QColor(sr, sg, sb)))
+                it_idx.setBackground(QBrush(QColor(sr, sg, sb, 36)))
+                it_idx.setToolTip(f"Swatch {SWATCH_NAMES[swatch]}")
             self.table.setItem(row, 0, it_idx)
 
             it_id = QTableWidgetItem(item_id)
@@ -763,6 +811,7 @@ class ItemsTab(QWidget):
                 self.frame_ins_gun,
                 self.frame_ins_cond,
                 self.frame_ins_common,
+                self.frame_ins_components,
             ):
                 f.setVisible(False)
             self.lbl_ins_placeholder.setVisible(True)
@@ -817,6 +866,7 @@ class ItemsTab(QWidget):
         self.frame_ins_gun.setVisible(is_gun)
         self.frame_ins_cond.setVisible(not is_liq and not is_bat)
         self.frame_ins_common.setVisible(True)
+        self.frame_ins_components.setVisible(True)
         self.lbl_ins_placeholder.setVisible(False)
         self.combo_ins_dest.setEnabled(True)
 
@@ -893,6 +943,10 @@ class ItemsTab(QWidget):
         self.txt_ins_label.setText(str(item.get("label") or ""))
         self.txt_ins_label.blockSignals(False)
 
+        self.combo_ins_swatch.blockSignals(True)
+        self.combo_ins_swatch.setCurrentIndex(safe_int(item.get("swatch"), 0, 0, 7))
+        self.combo_ins_swatch.blockSignals(False)
+
         self.chk_ins_fav.blockSignals(True)
         self.chk_ins_fav.setChecked(safe_bool(item.get("favourited")))
         self.chk_ins_fav.blockSignals(False)
@@ -904,7 +958,112 @@ class ItemsTab(QWidget):
         self.chk_ins_container.setChecked(bool(is_cont))
         self.chk_ins_container.blockSignals(False)
 
+        self._populate_inspector_components(comp)
         self._is_updating = False
+
+    def _populate_inspector_components(self, comp: dict):
+        self.table_components.blockSignals(True)
+        rows = []
+        if isinstance(comp, dict):
+            for c_key, fields in comp.items():
+                short_name = str(c_key).split(",")[0].strip()
+                if isinstance(fields, dict):
+                    for f_key, val in fields.items():
+                        rows.append((c_key, short_name, str(f_key), val))
+                else:
+                    rows.append((c_key, short_name, "(value)", fields))
+
+        self.table_components.setRowCount(len(rows))
+        for r_idx, (c_key, short_name, f_key, val) in enumerate(rows):
+            c_item = QTableWidgetItem(short_name)
+            c_item.setData(Qt.ItemDataRole.UserRole, c_key)
+            c_item.setFlags(c_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table_components.setItem(r_idx, 0, c_item)
+
+            f_item = QTableWidgetItem(f_key)
+            f_item.setFlags(f_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table_components.setItem(r_idx, 1, f_item)
+
+            self.table_components.setItem(r_idx, 2, QTableWidgetItem(str(val)))
+        self.table_components.blockSignals(False)
+
+    def _on_component_cell_changed(self, c_row: int, col: int):
+        if self._is_updating or not self.data or col != 2:
+            return
+        row = self.table.currentRow()
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= row < len(comps)):
+            return
+        comp = comps[row]
+        c_item = self.table_components.item(c_row, 0)
+        f_item = self.table_components.item(c_row, 1)
+        v_item = self.table_components.item(c_row, 2)
+        if not (c_item and f_item and v_item):
+            return
+        c_key = c_item.data(Qt.ItemDataRole.UserRole)
+        f_key = f_item.text()
+        if c_key not in comp:
+            return
+        if isinstance(comp[c_key], dict):
+            prev = comp[c_key].get(f_key)
+            new_val = parse_dynamic_value(v_item.text(), prev)
+            comp[c_key][f_key] = new_val
+        else:
+            new_val = parse_dynamic_value(v_item.text(), comp[c_key])
+            comp[c_key] = new_val
+        if str(new_val) != v_item.text().strip():
+            self.table_components.blockSignals(True)
+            v_item.setText(str(new_val))
+            self.table_components.blockSignals(False)
+        self._update_single_row_display(row)
+
+    def _on_add_component_field(self):
+        if not self.data:
+            return
+        row = self.table.currentRow()
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= row < len(comps)):
+            return
+        comp = comps[row]
+        existing = list(comp.keys()) if isinstance(comp, dict) else []
+        c_key, ok = QInputDialog.getItem(
+            self, "Add Component Field", "Component Key:", existing or ["CustomComponent"], 0, True
+        )
+        if not ok or not c_key.strip():
+            return
+        f_key, ok = QInputDialog.getText(self, "Add Component Field", "Field Name:")
+        if not ok or not f_key.strip():
+            return
+        val_txt, ok = QInputDialog.getText(self, "Add Component Field", f"Value for '{f_key.strip()}':")
+        if not ok:
+            return
+        c_dict = comp.setdefault(c_key.strip(), {})
+        if isinstance(c_dict, dict):
+            c_dict[f_key.strip()] = parse_dynamic_value(val_txt)
+        self._populate_inspector_components(comp)
+        self._update_single_row_display(row)
+
+    def _on_del_component_field(self):
+        if not self.data:
+            return
+        row = self.table.currentRow()
+        comps = self.data.get("itemComponents") or []
+        c_row = self.table_components.currentRow()
+        if not (0 <= row < len(comps)) or c_row < 0:
+            return
+        comp = comps[row]
+        c_item = self.table_components.item(c_row, 0)
+        f_item = self.table_components.item(c_row, 1)
+        if not (c_item and f_item):
+            return
+        c_key = c_item.data(Qt.ItemDataRole.UserRole)
+        f_key = f_item.text()
+        if isinstance(comp.get(c_key), dict):
+            comp[c_key].pop(f_key, None)
+            if not comp[c_key]:
+                comp.pop(c_key, None)
+        self._populate_inspector_components(comp)
+        self._update_single_row_display(row)
 
     def _populate_liquid_table(self, table: QTableWidget, stack: list[dict], cap: float, on_edit, on_delete):
         table.blockSignals(True)
@@ -1175,6 +1334,26 @@ class ItemsTab(QWidget):
             item_tbl = self.table.item(row, 7)
             if item_tbl:
                 item_tbl.setText(items[row]["label"])
+
+    def _on_ins_swatch_changed(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        items = self.data.get("items") or []
+        if 0 <= row < len(items):
+            swatch = self.combo_ins_swatch.currentIndex()
+            items[row]["swatch"] = swatch
+            it_idx = self.table.item(row, 0)
+            if it_idx:
+                if swatch > 0:
+                    sr, sg, sb = SWATCH_COLORS[swatch]
+                    it_idx.setForeground(QBrush(QColor(sr, sg, sb)))
+                    it_idx.setBackground(QBrush(QColor(sr, sg, sb, 36)))
+                    it_idx.setToolTip(f"Swatch {SWATCH_NAMES[swatch]}")
+                else:
+                    it_idx.setForeground(QBrush())
+                    it_idx.setBackground(QBrush())
+                    it_idx.setToolTip("")
 
     def _on_ins_fav_edited(self):
         if self._is_updating or not self.data:

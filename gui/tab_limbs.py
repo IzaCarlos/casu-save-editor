@@ -64,7 +64,11 @@ class LimbsTab(QWidget):
         self.btn_fix_all.clicked.connect(self._on_fix_all)
         top_bar.addWidget(self.btn_fix_all)
 
-        self.btn_prosthetic_dismembered = QPushButton("Attach Steel Prosthetics to Dismembered")
+        self.combo_quick_pros = QComboBox()
+        self.combo_quick_pros.addItems(["steelprosthesis", "peglimb", "peo"])
+        top_bar.addWidget(self.combo_quick_pros)
+
+        self.btn_prosthetic_dismembered = QPushButton("Attach to Dismembered")
         self.btn_prosthetic_dismembered.clicked.connect(self._on_attach_all_prosthetics)
         top_bar.addWidget(self.btn_prosthetic_dismembered)
 
@@ -173,7 +177,7 @@ class LimbsTab(QWidget):
 
         ins_box_layout.addLayout(health_grid)
 
-        cond_box = QGroupBox("Conditions and Flags")
+        cond_box = QGroupBox("Conditions")
         cond_layout = QGridLayout(cond_box)
         cond_layout.setHorizontalSpacing(12)
         cond_layout.setVerticalSpacing(8)
@@ -237,11 +241,12 @@ class LimbsTab(QWidget):
 
         ins_box_layout.addWidget(pros_box)
 
-        custom_box = QGroupBox("Custom and Modded Limb Fields")
+        custom_box = QGroupBox("Custom Limb Fields")
         custom_layout = QVBoxLayout(custom_box)
         custom_layout.setSpacing(8)
 
         self.table_custom = QTableWidget()
+        self.table_custom.setMinimumHeight(200)
         self.table_custom.setColumnCount(2)
         self.table_custom.setHorizontalHeaderLabels(["Field Name", "Value"])
         self.table_custom.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -549,7 +554,12 @@ class LimbsTab(QWidget):
 
         key = key_item.text().strip()
         limb = limbs[l_row]
-        limb[key] = parse_dynamic_value(val_item.text(), limb.get(key))
+        new_val = parse_dynamic_value(val_item.text(), limb.get(key))
+        limb[key] = new_val
+        if str(new_val) != val_item.text().strip():
+            self._is_updating = True
+            val_item.setText(str(new_val))
+            self._is_updating = False
 
     def _on_add_custom_field(self):
         row = self.table.currentRow()
@@ -654,9 +664,10 @@ class LimbsTab(QWidget):
     def _on_attach_all_prosthetics(self):
         if not self.data:
             return
+        pros_id = self.combo_quick_pros.currentText().strip() or "steelprosthesis"
         for limb in self.data.get("limbs") or []:
             if limb.get("dismembered"):
-                set_limb_prosthetic(limb, "steelprosthesis")
+                set_limb_prosthetic(limb, pros_id)
         self.populate_table()
 
     def _on_remove_all_prosthetics(self):

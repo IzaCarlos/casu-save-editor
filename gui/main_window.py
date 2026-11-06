@@ -25,6 +25,7 @@ from core.config import list_saves, get_save_directory, set_save_directory
 from gui.tab_overview import OverviewTab
 from gui.tab_items import ItemsTab
 from gui.tab_limbs import LimbsTab
+from gui.tab_run import RunTab
 from gui.tab_raw_json import RawJsonTab
 
 
@@ -341,11 +342,13 @@ class MainWindow(QMainWindow):
         self.tab_overview = OverviewTab()
         self.tab_items = ItemsTab()
         self.tab_limbs = LimbsTab()
+        self.tab_run = RunTab()
         self.tab_raw_json = RawJsonTab()
 
         self.tabs.addTab(self.tab_overview, "Overview")
         self.tabs.addTab(self.tab_items, "Inventory")
         self.tabs.addTab(self.tab_limbs, "Limbs")
+        self.tabs.addTab(self.tab_run, "Run-Specific")
         self.tabs.addTab(self.tab_raw_json, "Raw JSON")
 
         self.tabs.currentChanged.connect(self._on_tab_changed)
@@ -543,6 +546,7 @@ class MainWindow(QMainWindow):
             self.tab_overview.load_data(self.data)
             self.tab_items.load_data(self.data)
             self.tab_limbs.load_data(self.data)
+            self.tab_run.load_data(self.data)
             self.tab_raw_json.load_data(self.data)
 
             self.content_stack.setCurrentIndex(1)
@@ -572,7 +576,7 @@ class MainWindow(QMainWindow):
         curr_idx = self.tabs.currentIndex()
         if curr_idx == 0:
             self.tab_overview.apply_data()
-        elif curr_idx == 3:
+        elif curr_idx == 4:
             if not self.tab_raw_json.apply_text_to_data():
                 return False
         return True
@@ -583,10 +587,10 @@ class MainWindow(QMainWindow):
 
         if self.last_tab_idx == 0:
             self.tab_overview.apply_data()
-        elif self.last_tab_idx == 3:
+        elif self.last_tab_idx == 4:
             if not self.tab_raw_json.apply_text_to_data():
                 self.tabs.blockSignals(True)
-                self.tabs.setCurrentIndex(3)
+                self.tabs.setCurrentIndex(4)
                 self.tabs.blockSignals(False)
                 return
 
@@ -597,6 +601,8 @@ class MainWindow(QMainWindow):
         elif new_idx == 2:
             self.tab_limbs.load_data(self.data)
         elif new_idx == 3:
+            self.tab_run.load_data(self.data)
+        elif new_idx == 4:
             self.tab_raw_json.load_data(self.data)
 
         self.last_tab_idx = new_idx
@@ -668,7 +674,7 @@ class MainWindow(QMainWindow):
         full_heal_everything(self.data)
         self.tab_overview.load_data(self.data)
         self.tab_limbs.load_data(self.data)
-        if self.tabs.currentIndex() == 3:
+        if self.tabs.currentIndex() == 4:
             self.tab_raw_json.load_data(self.data)
         self.status.showMessage("Full heal applied to all vitals and limbs.", 3000)
 

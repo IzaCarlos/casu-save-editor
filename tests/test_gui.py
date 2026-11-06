@@ -36,7 +36,7 @@ def test_main_window_load_and_heal(qapp, sample_save_data):
         assert win.data["limbs"][0]["broken"] is False
 
         # test tab switching sync
-        win.tabs.setCurrentIndex(3)  # Raw JSON
+        win.tabs.setCurrentIndex(4)  # Raw JSON
         win.tabs.setCurrentIndex(0)  # Back to Overview
         assert win.data["body"]["bloodOxygen"] == 100.0
 
@@ -463,6 +463,48 @@ def test_gui_paperdoll_species_and_selection(qapp):
 
     win.tab_limbs._on_paperdoll_limb_clicked(5)
     assert win.tab_limbs.table.currentRow() == 5
+
+
+def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
+    win = MainWindow()
+    data = {
+        "items": [
+            {"id": "modbag", "condition": 1.0, "slot": 0, "wearSlot": None, "label": "", "favourited": False, "swatch": 3},
+        ],
+        "itemComponents": [
+            {"CustomModComp, Assembly-CSharp": {"charge": 42.5, "enabled": True}},
+        ],
+        "limbs": [{"skinHealth": 100.0, "muscleHealth": 100.0, "customFloat": 1.5}],
+        "body": {"disfigured": True, "eyeGone": True, "bloodPressure": 95.0},
+        "savedRecipeData": {"saved": [{"Item1": False, "Item2": 0}]},
+        "runSettings": [{"Item1": "unchipped", "Item2": False}, {"Item1": "timelimit", "Item2": 120.0}],
+    }
+    win.tab_overview.load_data(data)
+    assert win.tab_overview.chk_disfigured.isChecked() is True
+    assert win.tab_overview.chk_eye_gone.isChecked() is True
+    assert win.tab_overview.spin_blood_press.value() == 95.0
+
+    # Swatch + generic component inspector
+    win.tab_items.load_data(data)
+    win.tab_items.table.setCurrentCell(0, 1)
+    win.tab_items._on_table_selection_changed()
+    assert win.tab_items.combo_ins_swatch.currentIndex() == 3
+    assert win.tab_items.table_components.rowCount() == 2
+
+    # Rejects "abcd" on numeric component field
+    win.tab_items.table_components.item(0, 2).setText("abcd")
+    win.tab_items._on_component_cell_changed(0, 2)
+    assert data["itemComponents"][0]["CustomModComp, Assembly-CSharp"]["charge"] == 42.5
+    assert win.tab_items.table_components.item(0, 2).text() == "42.5"
+
+    # Run-Specific tab
+    win.tab_run.load_data(data)
+    assert win.tab_run.table_recipes.rowCount() >= 1
+    assert win.tab_run.table_settings.rowCount() == 2
+    win.tab_run.table_settings.item(1, 1).setText("abcd")
+    win.tab_run._on_setting_cell_changed(1, 1)
+    assert data["runSettings"][1]["Item2"] == 120.0
+    assert win.tab_run.table_settings.item(1, 1).text() == "120.0"
 
 
 

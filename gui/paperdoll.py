@@ -120,9 +120,9 @@ class PaperdollWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
 
         w, h = self.width(), self.height()
-        scale = min(w / 240.0, h / 215.0)
+        scale = min(w / 245.0, h / 235.0)
         cx_origin = w * 0.5
-        cy_origin = h * 0.5 + 4.0 * scale
+        cy_origin = h * 0.5 + 12.0 * scale
 
         self._hit_rects.clear()
 
@@ -145,20 +145,32 @@ class PaperdollWidget(QWidget):
             limb = self.limbs[idx] if idx < len(self.limbs) else {}
             fill_col, out_col = self._limb_colors(limb, idx)
 
+            if idx == 0 and self.species == 2:
+                part_scale = scale * 0.52
+                vy_draw = vy + 1.5
+            elif idx == 0 and self.species == 1:
+                part_scale = scale * 0.94
+                vy_draw = vy + 1.0
+            else:
+                part_scale = scale
+                vy_draw = vy
+
             base_pm = pm_out if not pm_out.isNull() else pm_mid
-            part_scale = scale * (0.58 if (idx == 0 and self.species == 2) else 1.0)
-            draw_w = max(1, round(base_pm.width() * part_scale))
-            draw_h = max(1, round(base_pm.height() * part_scale))
-            dx = round(cx_origin + vx * scale - draw_w * 0.5)
-            dy = round(cy_origin + vy * scale - draw_h * 0.5)
-            rect = QRect(dx, dy, draw_w, draw_h)
+            out_w = max(1, round(base_pm.width() * part_scale))
+            out_h = max(1, round(base_pm.height() * part_scale))
+            cx = cx_origin + vx * scale
+            cy = cy_origin + vy_draw * scale
+            rect = QRect(round(cx - out_w * 0.5), round(cy - out_h * 0.5), out_w, out_h)
             self._hit_rects[idx] = rect
 
-            # Unity draws Outline parent first, then Middle child on top
+            # Draw Outline first, then Middle centered at its own native ratio
             if not pm_out.isNull():
                 painter.drawPixmap(rect, _tint_pixmap(pm_out, out_col))
             if not pm_mid.isNull():
-                painter.drawPixmap(rect, _tint_pixmap(pm_mid, fill_col))
+                mid_w = max(1, round(pm_mid.width() * part_scale))
+                mid_h = max(1, round(pm_mid.height() * part_scale))
+                mid_rect = QRect(round(cx - mid_w * 0.5), round(cy - mid_h * 0.5), mid_w, mid_h)
+                painter.drawPixmap(mid_rect, _tint_pixmap(pm_mid, fill_col))
 
         painter.end()
 

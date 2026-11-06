@@ -2,10 +2,33 @@ import math
 
 # casu-save-editor constants
 # version format: RELEASE.MAJOR.MINOR.PATCH (1 = indev)
-VERSION = "1.10.0.0"
+VERSION = "1.11.0.0"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647
+
+# Item.ColorSwatches from Item.cs (8 swatches, 0 = default white)
+SWATCH_COLORS = [
+    (255, 255, 255),
+    (128, 128, 128),
+    (71, 255, 71),
+    (245, 171, 43),
+    (230, 85, 255),
+    (102, 85, 255),
+    (51, 255, 255),
+    (255, 252, 102),
+]
+
+SWATCH_NAMES = [
+    "0: Default",
+    "1: Gray",
+    "2: Green",
+    "3: Amber",
+    "4: Magenta",
+    "5: Indigo",
+    "6: Cyan",
+    "7: Yellow",
+]
 
 # 15 limbs in order from player prefab
 LIMB_NAMES = [
