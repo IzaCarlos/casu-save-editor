@@ -14,9 +14,10 @@ from PyQt6.QtWidgets import (
     QFrame,
     QComboBox,
     QStackedWidget,
+    QGraphicsOpacityEffect,
 )
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut
+from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QVariantAnimation, QEasingCurve
+from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut, QColor
 
 from core.constants import VERSION, safe_int
 from core.save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
@@ -189,9 +190,19 @@ QPlainTextEdit {
 }
 QTabWidget::pane {
     border: 1px solid #262938;
-    border-radius: 8px;
+    border-top-left-radius: 0px;
+    border-top-right-radius: 8px;
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
     background-color: #141620;
     top: -1px;
+}
+QToolTip {
+    background-color: #1c1f2e;
+    color: #f8fafc;
+    border: 1px solid #3b3f58;
+    border-radius: 5px;
+    padding: 5px 8px;
 }
 QTabBar::tab {
     background-color: #191c28;
@@ -546,7 +557,7 @@ class MainWindow(QMainWindow):
             self.tab_overview.load_data(self.data)
             self.tab_items.load_data(self.data)
             self.tab_limbs.load_data(self.data)
-            self.tab_run.load_data(self.data)
+            self.tab_run.load_data(self.data, force=True)
             self.tab_raw_json.load_data(self.data)
 
             self.content_stack.setCurrentIndex(1)
@@ -606,6 +617,49 @@ class MainWindow(QMainWindow):
             self.tab_raw_json.load_data(self.data)
 
         self.last_tab_idx = new_idx
+        self._animate_fade(self.tabs.currentWidget())
+
+    def _animate_fade(self, widget: QWidget | None):
+        if widget is None or not widget.isVisible():
+            return
+        effect = QGraphicsOpacityEffect(widget)
+        widget.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", widget)
+        anim.setDuration(140)
+        anim.setStartValue(0.35)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.finished.connect(lambda: widget.setGraphicsEffect(None))
+        self._active_fade_anim = anim
+        anim.start()
+
+    def _animate_save_banner(self):
+        anim = QVariantAnimation(self.drop_frame)
+        anim.setDuration(900)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        c_start_bg = QColor("#064e3b")
+        c_end_bg = QColor("#181b26")
+        c_start_bd = QColor("#10b981")
+        c_end_bd = QColor("#262938")
+
+        def on_val(t: float):
+            r = round(c_start_bg.red() + (c_end_bg.red() - c_start_bg.red()) * t)
+            g = round(c_start_bg.green() + (c_end_bg.green() - c_start_bg.green()) * t)
+            b = round(c_start_bg.blue() + (c_end_bg.blue() - c_start_bg.blue()) * t)
+            br = round(c_start_bd.red() + (c_end_bd.red() - c_start_bd.red()) * t)
+            bg = round(c_start_bd.green() + (c_end_bd.green() - c_start_bd.green()) * t)
+            bb = round(c_start_bd.blue() + (c_end_bd.blue() - c_start_bd.blue()) * t)
+            self.drop_frame.setStyleSheet(
+                f"QFrame#dropBanner {{ background-color: rgb({r},{g},{b}); "
+                f"border: 1px solid rgb({br},{bg},{bb}); border-radius: 6px; padding: 4px 10px; }}"
+            )
+
+        anim.valueChanged.connect(on_val)
+        anim.finished.connect(self._restore_drop_banner)
+        self._save_banner_anim = anim
+        anim.start()
 
     def _on_open_file(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -634,16 +688,8 @@ class MainWindow(QMainWindow):
             save_sv(self.data, self.current_path, backup=True)
             self.btn_restore.setEnabled(True)
 
-            self.drop_frame.setStyleSheet("""
-                QFrame#dropBanner {
-                    background-color: #064e3b;
-                    border: 1px solid #10b981;
-                    border-radius: 6px;
-                    padding: 4px 10px;
-                }
-            """)
             self.status.showMessage(f"Saved '{self.current_path}' (backup updated).", 3000)
-            QTimer.singleShot(1500, self._restore_drop_banner)
+            self._animate_save_banner()
         except Exception as e:
             QMessageBox.critical(self, "Save Error", f"Could not save file:\n\n{e}")
 

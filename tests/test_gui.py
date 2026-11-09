@@ -1,6 +1,7 @@
 import os
 import tempfile
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
 from core import save_sv
@@ -505,6 +506,29 @@ def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
     win.tab_run._on_setting_cell_changed(1, 1)
     assert data["runSettings"][1]["Item2"] == 120.0
     assert win.tab_run.table_settings.item(1, 1).text() == "120.0"
+
+    # Liquid droplet icons (verify alpha channel preserved at corners)
+    from gui.widgets import get_liquid_icon
+    water_icon = get_liquid_icon("water")
+    assert not water_icon.isNull()
+    assert water_icon.pixmap(20, 20).toImage().pixelColor(0, 0).alpha() == 0
+    assert not get_liquid_icon("modded_mystery_liquid").isNull()
+
+    # Three-state sorting cycle: Asc -> Desc -> Default
+    win.tab_run._recipe_sorter._on_header_clicked(1)
+    assert win.tab_run._recipe_sorter.sort_col == 1
+    assert win.tab_run._recipe_sorter.sort_dir == Qt.SortOrder.AscendingOrder
+    win.tab_run._recipe_sorter._on_header_clicked(1)
+    assert win.tab_run._recipe_sorter.sort_dir == Qt.SortOrder.DescendingOrder
+    win.tab_run._recipe_sorter._on_header_clicked(1)
+    assert win.tab_run._recipe_sorter.sort_col == -1
+    assert win.tab_run.table_recipes.item(0, 0).data(Qt.ItemDataRole.UserRole) == 0
+
+    # RunTab category filter & caching
+    win.tab_run.combo_rec_cat.setCurrentText("Medicine")
+    assert win.tab_run.table_recipes.isRowHidden(0) is True  # rope is Materials
+    win.tab_run.combo_rec_cat.setCurrentText("All Categories")
+    assert win.tab_run.table_recipes.isRowHidden(0) is False
 
 
 

@@ -271,7 +271,7 @@ class LimbsTab(QWidget):
         right_scroll.setWidget(right_container)
         splitter.addWidget(right_scroll)
 
-        splitter.setSizes([390, 760])
+        splitter.setSizes([310, 850])
         layout.addWidget(splitter)
 
     def _on_paperdoll_limb_clicked(self, idx: int):

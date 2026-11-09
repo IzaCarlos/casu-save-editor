@@ -1,15 +1,25 @@
 import os
-from PyQt6.QtWidgets import QSpinBox, QDoubleSpinBox, QAbstractSpinBox
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QIcon, QPixmap, QPainter
+from PyQt6.QtWidgets import (
+    QSpinBox,
+    QDoubleSpinBox,
+    QAbstractSpinBox,
+    QComboBox,
+    QCompleter,
+    QTableWidget,
+)
+from PyQt6.QtCore import Qt, QObject
+from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QImage
 
 from core.constants import INT32_MAX
+from core.liquid_colors import LIQUID_COLORS
 
 _ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ITEMS_DIR = os.path.join(_ROOT_DIR, "assets", "items")
 _PAPERDOLL_DIR = os.path.join(_ROOT_DIR, "assets", "paperdoll")
+_DROPLET_PATH = os.path.join(_ROOT_DIR, "assets", "droplet.png")
 
 _ICON_CACHE: dict[str, QIcon] = {}
+_LIQUID_ICON_CACHE: dict[str, QIcon] = {}
 _PIXMAP_CACHE: dict[str, QPixmap] = {}
 
 
@@ -45,6 +55,23 @@ def float_spin(min_v: float = 0.0, max_v: float = 100.0, decimals: int = 2, step
     return s
 
 
+def _scale_to_icon(pm: QPixmap, target: int = 20) -> QIcon:
+    if pm.isNull():
+        return QIcon()
+    scaled = pm.scaled(
+        target,
+        target,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.FastTransformation,
+    )
+    canvas = QPixmap(target, target)
+    canvas.fill(Qt.GlobalColor.transparent)
+    p = QPainter(canvas)
+    p.drawPixmap((target - scaled.width()) // 2, (target - scaled.height()) // 2, scaled)
+    p.end()
+    return QIcon(canvas)
+
+
 def get_item_icon(item_id: str) -> QIcon:
     key = (item_id or "").strip().lower()
     if not key:
@@ -52,28 +79,35 @@ def get_item_icon(item_id: str) -> QIcon:
     if key in _ICON_CACHE:
         return _ICON_CACHE[key]
     path = os.path.join(_ITEMS_DIR, f"{key}.png")
-    if not os.path.isfile(path):
+    icon = _scale_to_icon(QPixmap(path)) if os.path.isfile(path) else QIcon()
+    _ICON_CACHE[key] = icon
+    return icon
+
+
+def get_liquid_icon(liquid_id: str) -> QIcon:
+    key = (liquid_id or "").strip().lower()
+    if not key:
+        return QIcon()
+    if key in _LIQUID_ICON_CACHE:
+        return _LIQUID_ICON_CACHE[key]
+    if not os.path.isfile(_DROPLET_PATH):
         icon = QIcon()
     else:
-        pm = QPixmap(path)
+        pm = QPixmap(_DROPLET_PATH)
         if pm.isNull():
             icon = QIcon()
         else:
-            # Upscale tiny pixel-art sprites (e.g. 12gauge 6x10) crisply onto a 20x20 canvas
-            target = 20
-            scaled = pm.scaled(
-                target,
-                target,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.FastTransformation,
-            )
-            canvas = QPixmap(target, target)
-            canvas.fill(Qt.GlobalColor.transparent)
-            p = QPainter(canvas)
-            p.drawPixmap((target - scaled.width()) // 2, (target - scaled.height()) // 2, scaled)
+            r, g, b = LIQUID_COLORS.get(key, (180, 200, 225))
+            img = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+            p = QPainter(img)
+            # Multiply RGB shading, then restore original droplet alpha channel
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+            p.fillRect(img.rect(), QColor(r, g, b, 255))
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+            p.drawPixmap(0, 0, pm)
             p.end()
-            icon = QIcon(canvas)
-    _ICON_CACHE[key] = icon
+            icon = _scale_to_icon(QPixmap.fromImage(img))
+    _LIQUID_ICON_CACHE[key] = icon
     return icon
 
 
@@ -85,3 +119,69 @@ def get_paperdoll_pixmap(filename: str) -> QPixmap:
     pm = QPixmap(path) if os.path.isfile(path) else QPixmap()
     _PIXMAP_CACHE[key] = pm
     return pm
+
+
+def setup_searchable_combo(combo: QComboBox, entries: list[str], icon_fn=None) -> None:
+    combo.setEditable(True)
+    combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+    combo.clear()
+    for entry in entries:
+        if icon_fn is not None:
+            combo.addItem(icon_fn(entry), entry)
+        else:
+            combo.addItem(entry)
+    comp = QCompleter(entries, combo)
+    comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+    comp.setFilterMode(Qt.MatchFlag.MatchContains)
+    combo.setCompleter(comp)
+
+
+class ThreeStateSorter(QObject):
+    """Cycles column clicks through Ascending -> Descending -> Default order."""
+
+    def __init__(self, table: QTableWidget, default_col: int = 0, on_reset=None):
+        super().__init__(table)
+        self.table = table
+        self.default_col = default_col
+        self.on_reset = on_reset
+        self.sort_col = -1
+        self.sort_dir = Qt.SortOrder.AscendingOrder
+        table.setSortingEnabled(False)
+        hdr = table.horizontalHeader()
+        hdr.setSectionsClickable(True)
+        hdr.setSortIndicatorShown(False)
+        hdr.sectionClicked.connect(self._on_header_clicked)
+
+    def _on_header_clicked(self, col: int):
+        if self.sort_col != col:
+            self.sort_col = col
+            self.sort_dir = Qt.SortOrder.AscendingOrder
+        elif self.sort_dir == Qt.SortOrder.AscendingOrder:
+            self.sort_dir = Qt.SortOrder.DescendingOrder
+        else:
+            self.sort_col = -1
+        self.apply()
+
+    def apply(self):
+        hdr = self.table.horizontalHeader()
+        if self.sort_col < 0:
+            hdr.setSortIndicatorShown(False)
+            if self.on_reset is not None:
+                self.on_reset()
+            else:
+                self._restore_default_order()
+        else:
+            hdr.setSortIndicatorShown(True)
+            hdr.setSortIndicator(self.sort_col, self.sort_dir)
+            self.table.sortItems(self.sort_col, self.sort_dir)
+
+    def _restore_default_order(self):
+        first_item = self.table.item(0, self.default_col) if self.table.rowCount() > 0 else None
+        if first_item is not None and isinstance(first_item.data(Qt.ItemDataRole.UserRole), int):
+            self.table.sortItems(self.default_col, Qt.SortOrder.AscendingOrder)
+
+
+def attach_three_state_sorting(table: QTableWidget, default_col: int = 0, on_reset=None) -> ThreeStateSorter:
+    sorter = ThreeStateSorter(table, default_col=default_col, on_reset=on_reset)
+    table._sorter = sorter  # type: ignore[attr-defined]
+    return sorter

@@ -55,7 +55,7 @@ class PaperdollWidget(QWidget):
         self.selected_limb: int = 0
         self.hovered_limb: int = -1
         self._hit_rects: dict[int, QRect] = {}
-        self.setMinimumSize(260, 230)
+        self.setMinimumSize(200, 185)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 

@@ -55,7 +55,7 @@ from core.item_meta import (
     DYNAMIC_CONTAINER_IDS,
 )
 from core.modifier import repair_all_items, add_item, remove_item
-from gui.widgets import int_spin, float_spin, get_item_icon
+from gui.widgets import int_spin, float_spin, get_item_icon, get_liquid_icon, setup_searchable_combo, attach_three_state_sorting
 
 ORPHAN_FILTER_TEXT = "Orphaned Items (Missing Container)"
 
@@ -141,6 +141,7 @@ class ItemsTab(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_table_context_menu)
+        self._item_sorter = attach_three_state_sorting(self.table, default_col=0)
         splitter.addWidget(self.table)
 
         bottom_widget = QWidget()
@@ -208,7 +209,10 @@ class ItemsTab(QWidget):
         self.table_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table_liquids.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table_liquids.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_liquids.setMaximumHeight(96)
+        self.table_liquids.verticalHeader().setVisible(False)
+        self.table_liquids.verticalHeader().setDefaultSectionSize(30)
+        self.table_liquids.setMinimumHeight(96)
+        self.table_liquids.setMaximumHeight(136)
         liq_box_layout.addWidget(self.table_liquids)
 
         inspect_layout.addWidget(self.frame_ins_liquid)
@@ -401,14 +405,8 @@ class ItemsTab(QWidget):
         add_row1 = QHBoxLayout()
         add_row1.addWidget(QLabel("Item:"))
         self.combo_add_item = QComboBox()
-        self.combo_add_item.setEditable(True)
         self.combo_add_item.setIconSize(QSize(18, 18))
-        for item_id in ITEM_IDS:
-            self.combo_add_item.addItem(get_item_icon(item_id), item_id)
-        item_comp = QCompleter(ITEM_IDS, self)
-        item_comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        item_comp.setFilterMode(Qt.MatchFlag.MatchContains)
-        self.combo_add_item.setCompleter(item_comp)
+        setup_searchable_combo(self.combo_add_item, ITEM_IDS, get_item_icon)
         self.combo_add_item.currentTextChanged.connect(self._on_add_item_selection_changed)
         add_row1.addWidget(self.combo_add_item, 2)
 
@@ -447,7 +445,10 @@ class ItemsTab(QWidget):
         self.table_add_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table_add_liquids.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table_add_liquids.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_add_liquids.setMaximumHeight(92)
+        self.table_add_liquids.verticalHeader().setVisible(False)
+        self.table_add_liquids.verticalHeader().setDefaultSectionSize(30)
+        self.table_add_liquids.setMinimumHeight(96)
+        self.table_add_liquids.setMaximumHeight(140)
         add_liq_layout.addWidget(self.table_add_liquids)
         self.frame_add_liquid.setVisible(False)
         add_layout.addWidget(self.frame_add_liquid)
@@ -486,7 +487,7 @@ class ItemsTab(QWidget):
         bottom_layout.addWidget(self.add_box, 3)
 
         splitter.addWidget(bottom_widget)
-        splitter.setSizes([430, 195])
+        splitter.setSizes([380, 260])
         main_layout.addWidget(splitter)
 
     def load_data(self, data: dict):
@@ -598,6 +599,8 @@ class ItemsTab(QWidget):
             return
 
         self._is_updating = True
+        self.table.setUpdatesEnabled(False)
+        self.table.setSortingEnabled(False)
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         hierarchy = analyze_item_hierarchy(items)
@@ -652,7 +655,9 @@ class ItemsTab(QWidget):
             if not hidden:
                 visible_count += 1
 
-            it_idx = QTableWidgetItem(str(row))
+            it_idx = QTableWidgetItem()
+            it_idx.setData(Qt.ItemDataRole.DisplayRole, row)
+            it_idx.setData(Qt.ItemDataRole.UserRole, row)
             it_idx.setFlags(it_idx.flags() & ~Qt.ItemFlag.ItemIsEditable)
             swatch = safe_int(item.get("swatch"), 0, 0, 7)
             if swatch > 0:
@@ -704,7 +709,27 @@ class ItemsTab(QWidget):
         else:
             self.lbl_total_weight.setText(f"{visible_count}/{len(items)} items | {total_weight:.2f} kg")
 
+        self._item_sorter.apply()
+        self.table.setUpdatesEnabled(True)
         self._is_updating = False
+
+    def _selected_item_index(self) -> int:
+        row = self.table.currentRow()
+        if row < 0:
+            return -1
+        it_idx = self.table.item(row, 0)
+        if it_idx is not None:
+            val = it_idx.data(Qt.ItemDataRole.UserRole)
+            if isinstance(val, int):
+                return val
+        return row
+
+    def _visual_row_for_index(self, item_idx: int) -> int:
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 0)
+            if it is not None and it.data(Qt.ItemDataRole.UserRole) == item_idx:
+                return r
+        return item_idx
 
     def _update_single_row_display(self, row: int):
         items = self.data.get("items") or []
@@ -712,17 +737,18 @@ class ItemsTab(QWidget):
         if not (0 <= row < len(items)):
             return
 
+        v_row = self._visual_row_for_index(row)
         item = items[row]
         comp = comps[row] if row < len(comps) else {}
         status_text, status_color = self._format_status(item, comp)
 
-        stat_item = self.table.item(row, 3)
+        stat_item = self.table.item(v_row, 3)
         if stat_item:
             stat_item.setText(status_text)
             stat_item.setForeground(QBrush(QColor(status_color)))
 
         weight = calculate_item_weight(item)
-        w_item = self.table.item(row, 4)
+        w_item = self.table.item(v_row, 4)
         if w_item:
             w_item.setText(f"{weight:.2f} kg")
 
@@ -797,7 +823,7 @@ class ItemsTab(QWidget):
         if self._is_updating or not self.data:
             return
 
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -990,7 +1016,7 @@ class ItemsTab(QWidget):
     def _on_component_cell_changed(self, c_row: int, col: int):
         if self._is_updating or not self.data or col != 2:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(comps)):
             return
@@ -1020,7 +1046,7 @@ class ItemsTab(QWidget):
     def _on_add_component_field(self):
         if not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(comps)):
             return
@@ -1046,7 +1072,7 @@ class ItemsTab(QWidget):
     def _on_del_component_field(self):
         if not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         comps = self.data.get("itemComponents") or []
         c_row = self.table_components.currentRow()
         if not (0 <= row < len(comps)) or c_row < 0:
@@ -1071,11 +1097,8 @@ class ItemsTab(QWidget):
 
         for s_idx, s in enumerate(stack):
             combo = QComboBox()
-            combo.setEditable(True)
-            combo.addItems(LIQUID_IDS)
-            c_comp = QCompleter(LIQUID_IDS, self)
-            c_comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-            combo.setCompleter(c_comp)
+            combo.setIconSize(QSize(16, 16))
+            setup_searchable_combo(combo, LIQUID_IDS, get_liquid_icon)
             idx = combo.findText(s["liquidId"])
             if idx >= 0:
                 combo.setCurrentIndex(idx)
@@ -1111,7 +1134,7 @@ class ItemsTab(QWidget):
         )
 
     def _on_liquid_row_edited(self, row_idx: int):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1132,7 +1155,7 @@ class ItemsTab(QWidget):
         self._update_single_row_display(row)
 
     def _on_liquid_row_delete(self, row_idx: int):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1147,7 +1170,7 @@ class ItemsTab(QWidget):
             self._update_single_row_display(row)
 
     def _on_ins_add_liquid_row(self):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1166,7 +1189,7 @@ class ItemsTab(QWidget):
         self._update_single_row_display(row)
 
     def _on_ins_refill_default(self):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
@@ -1175,7 +1198,7 @@ class ItemsTab(QWidget):
             self._update_single_row_display(row)
 
     def _on_ins_empty_all_liquids(self):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
@@ -1186,7 +1209,7 @@ class ItemsTab(QWidget):
     def _on_ins_battery_changed(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1211,7 +1234,7 @@ class ItemsTab(QWidget):
     def _on_ins_mag_rounds_edited(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1220,7 +1243,7 @@ class ItemsTab(QWidget):
         self._update_single_row_display(row)
 
     def _on_ins_mag_refill(self):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
@@ -1232,7 +1255,7 @@ class ItemsTab(QWidget):
             self._update_single_row_display(row)
 
     def _on_ins_mag_empty(self):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if 0 <= row < len(items):
@@ -1245,7 +1268,7 @@ class ItemsTab(QWidget):
     def _sync_gun_from_ui(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1267,7 +1290,7 @@ class ItemsTab(QWidget):
     def _on_ins_gun_has_mag_toggled(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1286,7 +1309,7 @@ class ItemsTab(QWidget):
         self._sync_gun_from_ui()
 
     def _on_ins_gun_refill_mag(self):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1302,7 +1325,7 @@ class ItemsTab(QWidget):
         self._sync_gun_from_ui()
 
     def _on_ins_gun_eject_mag(self):
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         if not (0 <= row < len(items)):
             return
@@ -1318,7 +1341,7 @@ class ItemsTab(QWidget):
     def _on_ins_cond_edited(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         if 0 <= row < len(items):
             items[row]["condition"] = self.spin_ins_cond.value() / 100.0
@@ -1327,23 +1350,23 @@ class ItemsTab(QWidget):
     def _on_ins_label_edited(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         if 0 <= row < len(items):
             items[row]["label"] = self.txt_ins_label.text().strip()
-            item_tbl = self.table.item(row, 7)
+            item_tbl = self.table.item(self._visual_row_for_index(row), 7)
             if item_tbl:
                 item_tbl.setText(items[row]["label"])
 
     def _on_ins_swatch_changed(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         if 0 <= row < len(items):
             swatch = self.combo_ins_swatch.currentIndex()
             items[row]["swatch"] = swatch
-            it_idx = self.table.item(row, 0)
+            it_idx = self.table.item(self._visual_row_for_index(row), 0)
             if it_idx:
                 if swatch > 0:
                     sr, sg, sb = SWATCH_COLORS[swatch]
@@ -1358,19 +1381,19 @@ class ItemsTab(QWidget):
     def _on_ins_fav_edited(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         if 0 <= row < len(items):
             fav = self.chk_ins_fav.isChecked()
             items[row]["favourited"] = fav
-            item_tbl = self.table.item(row, 8)
+            item_tbl = self.table.item(self._visual_row_for_index(row), 8)
             if item_tbl:
                 item_tbl.setText("Yes" if fav else "No")
 
     def _on_ins_container_toggled(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         if not (0 <= row < len(items)):
             return
@@ -1394,7 +1417,7 @@ class ItemsTab(QWidget):
     def _on_ins_dest_changed(self):
         if self._is_updating or not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1591,7 +1614,7 @@ class ItemsTab(QWidget):
     def _on_duplicate(self):
         if not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         if not (0 <= row < len(items)):
@@ -1629,7 +1652,7 @@ class ItemsTab(QWidget):
     def _on_delete(self):
         if not self.data:
             return
-        row = self.table.currentRow()
+        row = self._selected_item_index()
         items = self.data.get("items") or []
         if not (0 <= row < len(items)):
             return
