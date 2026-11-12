@@ -20,7 +20,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
 
 from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool, parse_dynamic_value
-from core.modifier import heal_limbs, set_limb_prosthetic
+from core.modifier import heal_limbs, set_limb_prosthetic, apply_prosthetic_to_limb, set_limb_dismembered
 from gui.widgets import int_spin, float_spin
 from gui.paperdoll import PaperdollWidget
 
@@ -282,8 +282,6 @@ class LimbsTab(QWidget):
         if not self.data:
             return
         species = safe_int(self.data.get("character"), 0, 0, 2)
-        species_names = {0: "Experiment", 1: "Milky", 2: "Dune"}
-        self.doll_box.setTitle(f"Wound View ({species_names.get(species, 'Experiment')})")
         self.paperdoll.set_data(
             self.data.get("limbs") or [],
             species=species,
@@ -445,12 +443,18 @@ class LimbsTab(QWidget):
         limb = limbs[row]
         limb["broken"] = self.chk_broken.isChecked()
         limb["dislocated"] = self.chk_dislocated.isChecked()
-        limb["dismembered"] = self.chk_dismembered.isChecked()
         limb["splinted"] = self.chk_splinted.isChecked()
         limb["infected"] = self.chk_infected.isChecked()
         limb["blockedBleeding"] = self.chk_blocked_bleed.isChecked()
 
-        self._update_table_row(row)
+        dism = self.chk_dismembered.isChecked()
+        affected = [row]
+        if dism != safe_bool(limb.get("dismembered")):
+            affected = set_limb_dismembered(limbs, row, dism)
+        for i in affected:
+            self._update_table_row(i)
+        if dism:
+            self._on_selection_changed()
 
     def _on_prosthetic_changed(self):
         if self._is_updating or not self.data:
@@ -463,17 +467,19 @@ class LimbsTab(QWidget):
         self._is_updating = True
         idx = self.combo_prosthetic.currentIndex()
         preset_map = {0: "", 1: "steelprosthesis", 2: "peglimb", 3: "peo"}
+        affected = [row]
         if idx in preset_map:
             pid = preset_map[idx]
-            set_limb_prosthetic(limbs[row], pid)
+            affected = apply_prosthetic_to_limb(limbs, row, pid)
             self.txt_pros_id.setText(pid)
         elif idx == 4:
             custom_id = self.txt_pros_id.text().strip()
             if custom_id:
-                set_limb_prosthetic(limbs[row], custom_id)
+                affected = apply_prosthetic_to_limb(limbs, row, custom_id)
         self._is_updating = False
 
-        self._update_table_row(row)
+        for i in affected:
+            self._update_table_row(i)
 
     def _on_custom_pros_id_changed(self):
         if self._is_updating or not self.data:
@@ -484,7 +490,7 @@ class LimbsTab(QWidget):
             return
 
         pros_id = self.txt_pros_id.text().strip()
-        set_limb_prosthetic(limbs[row], pros_id)
+        affected = apply_prosthetic_to_limb(limbs, row, pros_id)
 
         self._is_updating = True
         if not pros_id:
@@ -499,7 +505,8 @@ class LimbsTab(QWidget):
             self.combo_prosthetic.setCurrentIndex(4)
         self._is_updating = False
 
-        self._update_table_row(row)
+        for i in affected:
+            self._update_table_row(i)
 
     def _on_apply_prosthetic_chain(self):
         if not self.data:
@@ -665,9 +672,10 @@ class LimbsTab(QWidget):
         if not self.data:
             return
         pros_id = self.combo_quick_pros.currentText().strip() or "steelprosthesis"
-        for limb in self.data.get("limbs") or []:
+        limbs = self.data.get("limbs") or []
+        for idx, limb in enumerate(limbs):
             if limb.get("dismembered"):
-                set_limb_prosthetic(limb, pros_id)
+                apply_prosthetic_to_limb(limbs, idx, pros_id)
         self.populate_table()
 
     def _on_remove_all_prosthetics(self):

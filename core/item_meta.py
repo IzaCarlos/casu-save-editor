@@ -218,6 +218,35 @@ def calculate_item_weight(item: dict) -> float:
     return round(base_weight, 2)
 
 
+def calculate_max_encumbrance(data: dict) -> float:
+    """Matches Body.cs maxEncumberance formula."""
+    body = data.get("body") or {}
+    skills = body.get("skills") or {}
+    str_val = safe_int(skills.get("STR"), 10, 0, 999)
+    res_val = safe_int(skills.get("RES"), 10, 0, 999)
+    weight_offset = safe_float(body.get("weightOffset"), 0.0)
+    sickness = safe_float(body.get("sicknessAmount"), 0.0, 0.0)
+    hunger = safe_float(body.get("hunger"), 100.0, 0.0)
+    thirst = safe_float(body.get("thirst"), 100.0, 0.0)
+
+    enc_cap = 1.0
+    for entry in data.get("runSettings") or []:
+        if isinstance(entry, dict) and entry.get("Item1") == "encumbrancecap":
+            enc_cap = safe_float(entry.get("Item2"), 1.0, 0.01, 100.0)
+            break
+
+    base = (
+        11.0
+        + max(-60.0, min(0.0, weight_offset + 15.0)) * 0.1
+        - sickness * 0.025
+        + (1.5 if hunger > 100.0 else 0.0)
+        - (1.5 if hunger < 40.0 else 0.0)
+        - (1.0 if thirst < 40.0 else 0.0)
+        + min((str_val - 10) * 0.5, (res_val - 10) * 0.5)
+    ) * enc_cap
+    return round(max(0.1, base), 2)
+
+
 def analyze_item_hierarchy(items: list[dict]) -> list[dict]:
     results = []
     root_slots = {}

@@ -373,4 +373,27 @@ def test_type_safety_helpers():
     assert parse_dynamic_value("true", False) is True
 
 
+def test_normalize_item_indices_and_free_slot():
+    from core.modifier import normalize_item_indices, add_item, find_free_slot
+
+    data = {
+        "items": [
+            {"id": "bigpack", "condition": 1.0, "slot": -1, "wearSlot": "back"},
+            {"id": "splint", "condition": 1.0, "slot": 2, "wearSlot": None},
+            {"id": "bandage", "condition": 1.0, "slot": -1, "wearSlot": "back"},
+            {"id": "sickle", "condition": 1.0, "slot": 0, "wearSlot": None},
+        ],
+        "itemComponents": [{"tag": "bp"}, {"tag": "sp"}, {"tag": "bd"}, {"tag": "sk"}],
+    }
+    assert find_free_slot(data["items"]) == 1
+    normalize_item_indices(data)
+    # Canonical order: Slot 0 (sickle), Slot 2 (splint), Worn back (bigpack -> bandage inside it)
+    assert [it["id"] for it in data["items"]] == ["sickle", "splint", "bigpack", "bandage"]
+    assert [c["tag"] for c in data["itemComponents"]] == ["sk", "sp", "bp", "bd"]
+
+    # Adding an item to slot 1 inserts between slot 0 and slot 2 instead of at the end
+    add_item(data, "gravbag", condition=1.0, slot=1, wear_slot=None)
+    assert [it["id"] for it in data["items"]] == ["sickle", "gravbag", "splint", "bigpack", "bandage"]
+
+
 

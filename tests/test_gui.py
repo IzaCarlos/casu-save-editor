@@ -460,10 +460,26 @@ def test_gui_paperdoll_species_and_selection(qapp):
     }
     win.tab_limbs.load_data(data)
     assert win.tab_limbs.paperdoll.species == 2
-    assert "Dune" in win.tab_limbs.doll_box.title()
+    assert win.tab_limbs.doll_box.title() == "Wound View"
 
     win.tab_limbs._on_paperdoll_limb_clicked(5)
     assert win.tab_limbs.table.currentRow() == 5
+
+    # Prosthetic propagation: Upper left arm (6) -> forearm (7) + hand (8)
+    win.tab_limbs.table.selectRow(6)
+    win.tab_limbs._on_selection_changed()
+    win.tab_limbs.combo_prosthetic.setCurrentIndex(3)  # peo
+    assert data["limbs"][6]["prostheticInfo"]["itemId"] == "peo"
+    assert data["limbs"][7]["prostheticInfo"]["itemId"] == "peo"
+    assert data["limbs"][8]["prostheticInfo"]["itemId"] == "peo"
+
+    # Amputation propagation: Upper right arm (3) -> forearm (4) + hand (5)
+    win.tab_limbs.table.selectRow(3)
+    win.tab_limbs._on_selection_changed()
+    win.tab_limbs.chk_dismembered.setChecked(True)
+    assert data["limbs"][3]["dismembered"] is True
+    assert data["limbs"][4]["dismembered"] is True
+    assert data["limbs"][5]["dismembered"] is True
 
 
 def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
@@ -529,6 +545,33 @@ def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
     assert win.tab_run.table_recipes.isRowHidden(0) is True  # rope is Materials
     win.tab_run.combo_rec_cat.setCurrentText("All Categories")
     assert win.tab_run.table_recipes.isRowHidden(0) is False
+
+    # Encumbrance formula & Inventory weight unit ("u")
+    from core.item_meta import calculate_max_encumbrance
+    enc_data = {
+        "body": {"hunger": 100.0, "thirst": 100.0, "sicknessAmount": 0.0, "skills": {"STR": 14, "RES": 12}},
+        "runSettings": [{"Item1": "encumbrancecap", "Item2": 1.0}],
+    }
+    assert calculate_max_encumbrance(enc_data) == 12.0  # 11 + min((14-10)*0.5, (12-10)*0.5) = 12.0
+    assert "/ " in win.tab_items.lbl_total_weight.text()
+    assert win.tab_items.lbl_total_weight.text().endswith(" u")
+
+    # Spawn Autofill disabled -> spawns empty/unloaded gun
+    win.tab_items.chk_spawn_autofill.setChecked(False)
+    r_idx = win.tab_items.combo_add_item.findText("rifle")
+    win.tab_items.combo_add_item.setCurrentIndex(r_idx)
+    win.tab_items._on_add_item_selection_changed()
+    win.tab_items._on_add_item()
+    gun_key = "GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+    assert data["items"][-1]["id"] == "rifle"
+    assert data["itemComponents"][-1][gun_key]["hasMag"] is False
+
+    # Singleton plain item status cell should NOT show a redundant icon
+    splint_idx = win.tab_items.combo_add_item.findText("splint")
+    win.tab_items.combo_add_item.setCurrentIndex(splint_idx)
+    win.tab_items._on_add_item()
+    splint_row = next(r for r in range(win.tab_items.table.rowCount()) if win.tab_items.table.item(r, 1).text() == "splint")
+    assert win.tab_items.table.item(splint_row, 3).icon().isNull() is True
 
 
 

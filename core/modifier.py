@@ -19,6 +19,8 @@ from core.item_meta import (
     PAINKILLERS_COMP_KEY,
     AMMO_COMP_KEY,
     GUN_COMP_KEY,
+    analyze_item_hierarchy,
+    WEAR_SLOT_DEFINITIONS,
 )
 
 
@@ -128,6 +130,32 @@ def heal_limbs(data: dict) -> None:
         })
 
 
+LIMB_CHAINS = (
+    (3, 4, 5),     # Right arm: upper arm -> forearm -> hand
+    (6, 7, 8),     # Left arm: upper arm -> forearm -> hand
+    (9, 10, 11),   # Right leg: thigh -> crus -> foot
+    (12, 13, 14),  # Left leg: thigh -> crus -> foot
+)
+
+
+def get_lower_limb_indices(idx: int) -> list[int]:
+    """Returns idx and all distal child limbs in its chain (matches TourniquetScript.GetLowerLimbs)."""
+    for chain in LIMB_CHAINS:
+        if idx in chain:
+            pos = chain.index(idx)
+            return list(chain[pos:])
+    return [idx]
+
+
+def get_parent_limb_indices(idx: int) -> list[int]:
+    """Returns proximal parent limbs up to idx (inclusive)."""
+    for chain in LIMB_CHAINS:
+        if idx in chain:
+            pos = chain.index(idx)
+            return list(chain[:pos + 1])
+    return [idx]
+
+
 def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
     prosthetic_id = prosthetic_id.strip() if prosthetic_id else ""
     prev = limb.get("prostheticInfo")
@@ -170,6 +198,42 @@ def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
             "g": 0.0,
             "b": 0.0,
         }
+
+
+def apply_prosthetic_to_limb(limbs: list[dict], idx: int, prosthetic_id: str) -> list[int]:
+    """Attaches or removes a prosthetic on idx and all child limbs (matches Limb.AttachProsthetic)."""
+    affected = [i for i in get_lower_limb_indices(idx) if 0 <= i < len(limbs)]
+    for i in affected:
+        set_limb_prosthetic(limbs[i], prosthetic_id)
+    return affected
+
+
+def set_limb_dismembered(limbs: list[dict], idx: int, dismembered: bool) -> list[int]:
+    """Amputates idx and all distal child limbs, or reattaches proximal parents if needed."""
+    if not (0 <= idx < len(limbs)):
+        return []
+    if dismembered:
+        affected = [i for i in get_lower_limb_indices(idx) if 0 <= i < len(limbs)]
+        for i in affected:
+            limb = limbs[i]
+            limb["dismembered"] = True
+            set_limb_prosthetic(limb, "")
+            if i != idx:
+                limb["infected"] = False
+                limb["infectionAmount"] = 0.0
+                limb["muscleHealth"] = 0.0
+                limb["skinHealth"] = 0.0
+                limb["bleedAmount"] = 0.0
+        return affected
+    # Reattaching a distal limb also reattaches any dismembered parent limbs above it
+    affected = [i for i in get_parent_limb_indices(idx) if 0 <= i < len(limbs)]
+    for i in affected:
+        limbs[i]["dismembered"] = False
+        if limbs[i].get("skinHealth", 0.0) <= 0.0:
+            limbs[i]["skinHealth"] = 100.0
+        if limbs[i].get("muscleHealth", 0.0) <= 0.0:
+            limbs[i]["muscleHealth"] = 100.0
+    return affected
 
 
 def full_heal_everything(data: dict) -> None:
@@ -224,14 +288,17 @@ def add_item(
 
     comp = {}
     if is_liquid_container(item_id):
-        stack = liquid_stack if liquid_stack is not None else meta.get("defaultContents", [])
-        if not stack:
-            def_liq = meta.get("defaultLiquid", "water")
-            cap = float(meta.get("capacity", 100.0))
-            stack = [{"liquidId": def_liq, "amount": cap}]
+        if liquid_stack is not None:
+            stack = liquid_stack
+        else:
+            stack = meta.get("defaultContents", [])
+            if not stack:
+                def_liq = meta.get("defaultLiquid", "water")
+                cap = float(meta.get("capacity", 100.0))
+                stack = [{"liquidId": def_liq, "amount": cap}]
         set_liquid_stack(new_item, comp, stack)
     elif is_battery_item(item_id):
-        b_type = battery_type or ("largebattery" if item_id == "gravbag" else "mediumbattery")
+        b_type = battery_type if battery_type is not None else ("largebattery" if item_id == "gravbag" else "mediumbattery")
         set_battery_state(new_item, comp, b_type, condition * 100.0)
     elif is_magazine_item(item_id):
         refill_magazine(new_item, comp)
@@ -255,7 +322,66 @@ def add_item(
 
     data.setdefault("items", []).append(new_item)
     data.setdefault("itemComponents", []).append(comp)
+    normalize_item_indices(data)
     return new_item
+
+
+def find_free_slot(items: list[dict]) -> int | None:
+    used = {
+        s for it in items
+        if isinstance(it, dict)
+        and isinstance((s := it.get("slot")), int)
+        and not isinstance(s, bool)
+        and s >= 0
+    }
+    for s in range(6):
+        if s not in used:
+            return s
+    return None
+
+
+def normalize_item_indices(data: dict) -> None:
+    """Reorders items & itemComponents into canonical SaveSystem.SaveGame() order."""
+    items = data.get("items")
+    if not isinstance(items, list) or len(items) <= 1:
+        return
+    comps = data.setdefault("itemComponents", [])
+    while len(comps) < len(items):
+        comps.append({})
+
+    hierarchy = analyze_item_hierarchy(items)
+    children_of: dict[int, list[int]] = {}
+    held_roots: list[tuple[int, int]] = []
+    worn_roots: list[tuple[int, str]] = []
+    orphans: list[int] = []
+
+    for h in hierarchy:
+        idx = h["index"]
+        if h["is_orphan"]:
+            orphans.append(idx)
+        elif h["depth"] > 0 and h["parent_idx"] is not None:
+            children_of.setdefault(h["parent_idx"], []).append(idx)
+        elif h["slot"] >= 0:
+            held_roots.append((h["slot"], idx))
+        else:
+            worn_roots.append((idx, str(h.get("wearSlot") or "")))
+
+    held_roots.sort(key=lambda pair: (pair[0], pair[1]))
+    wear_rank = {w: i for i, (_, w) in enumerate(WEAR_SLOT_DEFINITIONS)}
+    worn_roots.sort(key=lambda pair: (wear_rank.get(pair[1], 999), pair[0]))
+
+    order: list[int] = []
+    for _, root_idx in held_roots:
+        order.append(root_idx)
+        order.extend(children_of.get(root_idx, []))
+    for root_idx, _ in worn_roots:
+        order.append(root_idx)
+        order.extend(children_of.get(root_idx, []))
+    order.extend(orphans)
+
+    if len(order) == len(items):
+        data["items"] = [items[i] for i in order]
+        data["itemComponents"] = [comps[i] for i in order]
 
 
 def remove_item(data: dict, index: int) -> bool:

@@ -120,9 +120,9 @@ class PaperdollWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
 
         w, h = self.width(), self.height()
-        scale = min(w / 245.0, h / 235.0)
+        scale = min(w / 245.0, h / 255.0)
         cx_origin = w * 0.5
-        cy_origin = h * 0.5 + 12.0 * scale
+        cy_origin = h * 0.5 + 16.0 * scale
 
         self._hit_rects.clear()
 
@@ -145,14 +145,13 @@ class PaperdollWidget(QWidget):
             limb = self.limbs[idx] if idx < len(self.limbs) else {}
             fill_col, out_col = self._limb_colors(limb, idx)
 
+            # All WoundView sprites share PixelsToUnits=33.333332 (1.0x native pixel ratio)
+            part_scale = scale
             if idx == 0 and self.species == 2:
-                part_scale = scale * 0.52
-                vy_draw = vy + 1.5
+                vy_draw = vy - 3.5
             elif idx == 0 and self.species == 1:
-                part_scale = scale * 0.94
                 vy_draw = vy + 1.0
             else:
-                part_scale = scale
                 vy_draw = vy
 
             base_pm = pm_out if not pm_out.isNull() else pm_mid
