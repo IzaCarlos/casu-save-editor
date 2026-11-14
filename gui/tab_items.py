@@ -1,3 +1,4 @@
+import random
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -7,9 +8,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QLineEdit,
     QLabel,
-    QComboBox,
     QHeaderView,
-    QCompleter,
     QGroupBox,
     QSplitter,
     QFrame,
@@ -18,16 +17,23 @@ from PyQt6.QtWidgets import (
     QDialog,
     QMenu,
     QInputDialog,
+    QScrollArea,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QStyle,
 )
 from PyQt6.QtCore import Qt, QSize
-from PyQt6.QtGui import QColor, QBrush, QPixmap, QIcon
+from PyQt6.QtGui import QColor, QBrush, QPixmap, QIcon, QPainter
 
 from core.constants import safe_int, safe_float, safe_bool, SWATCH_COLORS, SWATCH_NAMES, parse_dynamic_value
 from core.item_db import ITEM_IDS
 from core.item_meta import (
+    ITEM_METADATA,
     LIQUID_IDS,
     MAGAZINE_DATA,
     GUN_DATA,
+    PLUSHIE_SPRITES,
+    STANDARD_MANAGED_COMPONENTS,
     analyze_item_hierarchy,
     get_container_children,
     get_orphaned_indices,
@@ -43,8 +49,12 @@ from core.item_meta import (
     get_gun_state,
     set_gun_state,
     refill_gun,
+    is_plushie_item,
+    get_plushie_state,
+    set_plushie_index,
     calculate_item_weight,
     calculate_max_encumbrance,
+    calculate_total_encumbrance,
     get_item_meta,
     is_liquid_container,
     is_battery_item,
@@ -56,9 +66,95 @@ from core.item_meta import (
     DYNAMIC_CONTAINER_IDS,
 )
 from core.modifier import repair_all_items, add_item, remove_item, normalize_item_indices, find_free_slot
-from gui.widgets import int_spin, float_spin, get_item_icon, get_liquid_icon, setup_searchable_combo, attach_three_state_sorting
+from gui.widgets import (
+    NoWheelComboBox,
+    NoTrapTableWidget,
+    int_spin,
+    float_spin,
+    get_item_icon,
+    get_plushie_icon,
+    get_item_display_icon,
+    get_liquid_icon,
+    get_liquid_color,
+    setup_searchable_combo,
+    attach_three_state_sorting,
+)
 
 ORPHAN_FILTER_TEXT = "Orphaned Items (Missing Container)"
+LIQUID_STACK_ROLE = Qt.ItemDataRole.UserRole + 1
+LIQUID_CAP_ROLE = Qt.ItemDataRole.UserRole + 2
+
+
+class LiquidStackDelegate(QStyledItemDelegate):
+    """Paints multi-liquid entries inline as: Liquid: [droplet] name amt, ..."""
+
+    def paint(self, painter: QPainter, option, index):
+        stack = index.data(LIQUID_STACK_ROLE)
+        if not isinstance(stack, list) or not stack:
+            super().paint(painter, option, index)
+            return
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.icon = QIcon()
+        style = opt.widget.style() if opt.widget else None
+        if style:
+            style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+
+        painter.save()
+        rect = option.rect.adjusted(6, 0, -6, 0)
+        painter.setClipRect(rect)
+        fm = painter.fontMetrics()
+        is_sel = bool(opt.state & QStyle.StateFlag.State_Selected)
+        base_color = opt.palette.highlightedText().color() if is_sel else QColor("#34d399")
+        sep_color = opt.palette.highlightedText().color() if is_sel else QColor("#94a3b8")
+
+        x = rect.left()
+        y_base = rect.top() + (rect.height() + fm.ascent() - fm.descent()) // 2
+        icon_y = rect.top() + (rect.height() - 16) // 2
+
+        prefix = "Liquid: "
+        painter.setPen(base_color)
+        painter.drawText(x, y_base, prefix)
+        x += fm.horizontalAdvance(prefix)
+
+        cap = index.data(LIQUID_CAP_ROLE)
+        single = len(stack) == 1
+        for idx, (liq_id, amt) in enumerate(stack):
+            if idx > 0:
+                sep = ", "
+                if x + fm.horizontalAdvance(sep) + 20 > rect.right():
+                    painter.setPen(sep_color)
+                    painter.drawText(x, y_base, "...")
+                    break
+                painter.setPen(sep_color)
+                painter.drawText(x, y_base, sep)
+                x += fm.horizontalAdvance(sep)
+
+            amt_str = f"{amt:.1f} / {cap:.0f} ml" if (single and cap and cap > 0) else (f"{amt:.1f}" if single else f"{amt:.0f}")
+            label = f"{liq_id} ({amt_str})" if single else f"{liq_id} {amt_str}"
+            needed = 19 + fm.horizontalAdvance(label)
+            if idx > 0 and x + needed + 14 > rect.right():
+                painter.setPen(sep_color)
+                painter.drawText(x, y_base, "...")
+                break
+
+            licon = get_liquid_icon(liq_id)
+            if not licon.isNull():
+                painter.drawPixmap(x, icon_y, licon.pixmap(16, 16))
+                x += 19
+
+            if is_sel:
+                painter.setPen(opt.palette.highlightedText().color())
+            else:
+                r, g, b = get_liquid_color(liq_id)
+                # Mix toward white for dark-theme readability
+                painter.setPen(QColor(min(255, (r + 180) // 2), min(255, (g + 180) // 2), min(255, (b + 180) // 2)))
+            painter.drawText(x, y_base, label)
+            x += fm.horizontalAdvance(label)
+
+        painter.restore()
 
 
 class ItemsTab(QWidget):
@@ -77,7 +173,7 @@ class ItemsTab(QWidget):
         top_bar.setSpacing(8)
 
         top_bar.addWidget(QLabel("Container Filter:"))
-        self.combo_filter_container = QComboBox()
+        self.combo_filter_container = NoWheelComboBox()
         self.combo_filter_container.addItem("All Items")
         self.combo_filter_container.currentIndexChanged.connect(self._apply_filter)
         top_bar.addWidget(self.combo_filter_container, 2)
@@ -150,12 +246,17 @@ class ItemsTab(QWidget):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_table_context_menu)
         self._item_sorter = attach_three_state_sorting(self.table, default_col=0)
+        self.table.setItemDelegateForColumn(3, LiquidStackDelegate(self.table))
         splitter.addWidget(self.table)
 
         bottom_widget = QWidget()
         bottom_layout = QHBoxLayout(bottom_widget)
         bottom_layout.setContentsMargins(0, 0, 0, 0)
         bottom_layout.setSpacing(10)
+
+        self.inspect_scroll = QScrollArea()
+        self.inspect_scroll.setWidgetResizable(True)
+        self.inspect_scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         self.inspect_box = QGroupBox("Selected Item Inspector")
         inspect_layout = QVBoxLayout(self.inspect_box)
@@ -173,7 +274,7 @@ class ItemsTab(QWidget):
         ins_row1.addWidget(self.lbl_ins_item, 1)
 
         ins_row1.addWidget(QLabel("Location:"))
-        self.combo_ins_dest = QComboBox()
+        self.combo_ins_dest = NoWheelComboBox()
         self.combo_ins_dest.currentIndexChanged.connect(self._on_ins_dest_changed)
         ins_row1.addWidget(self.combo_ins_dest, 2)
         inspect_layout.addLayout(ins_row1)
@@ -211,7 +312,7 @@ class ItemsTab(QWidget):
         liq_hdr.addWidget(self.btn_ins_empty_liquids)
         liq_box_layout.addLayout(liq_hdr)
 
-        self.table_liquids = QTableWidget()
+        self.table_liquids = NoTrapTableWidget()
         self.table_liquids.setColumnCount(3)
         self.table_liquids.setHorizontalHeaderLabels(["Liquid Type", "Amount (ml)", "Remove"])
         self.table_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -220,7 +321,7 @@ class ItemsTab(QWidget):
         self.table_liquids.verticalHeader().setVisible(False)
         self.table_liquids.verticalHeader().setDefaultSectionSize(30)
         self.table_liquids.setMinimumHeight(96)
-        self.table_liquids.setMaximumHeight(136)
+        self.table_liquids.setMaximumHeight(240)
         liq_box_layout.addWidget(self.table_liquids)
 
         inspect_layout.addWidget(self.frame_ins_liquid)
@@ -230,7 +331,7 @@ class ItemsTab(QWidget):
         bat_layout.setContentsMargins(0, 0, 0, 0)
 
         bat_layout.addWidget(QLabel("Battery:"))
-        self.combo_ins_bat_type = QComboBox()
+        self.combo_ins_bat_type = NoWheelComboBox()
         self.combo_ins_bat_type.addItems(["None", "smallbattery (50)", "mediumbattery (100)", "largebattery (300)"])
         self.combo_ins_bat_type.currentIndexChanged.connect(self._on_ins_battery_changed)
         bat_layout.addWidget(self.combo_ins_bat_type, 2)
@@ -301,7 +402,7 @@ class ItemsTab(QWidget):
 
         gun_row2 = QHBoxLayout()
         gun_row2.addWidget(QLabel("Chamber:"))
-        self.combo_ins_gun_chamber = QComboBox()
+        self.combo_ins_gun_chamber = NoWheelComboBox()
         self.combo_ins_gun_chamber.addItems(["Live Round", "Spent Casing", "Empty Chamber"])
         self.combo_ins_gun_chamber.currentIndexChanged.connect(self._sync_gun_from_ui)
         gun_row2.addWidget(self.combo_ins_gun_chamber)
@@ -317,6 +418,22 @@ class ItemsTab(QWidget):
         gun_vlayout.addLayout(gun_row2)
 
         inspect_layout.addWidget(self.frame_ins_gun)
+
+        self.frame_ins_plushie = QFrame()
+        plush_layout = QHBoxLayout(self.frame_ins_plushie)
+        plush_layout.setContentsMargins(0, 0, 0, 0)
+        plush_layout.addWidget(QLabel("Plushie Style:"))
+        self.combo_ins_plush = NoWheelComboBox()
+        self.combo_ins_plush.setIconSize(QSize(18, 18))
+        self.combo_ins_plush.addItem("Random (Game Pool)")
+        for p_idx, p_name in enumerate(PLUSHIE_SPRITES):
+            self.combo_ins_plush.addItem(get_plushie_icon(p_idx), f"{p_idx}: {p_name}")
+        self.combo_ins_plush.currentIndexChanged.connect(self._on_ins_plush_changed)
+        plush_layout.addWidget(self.combo_ins_plush, 1)
+        self.btn_ins_plush_rand = QPushButton("Randomize")
+        self.btn_ins_plush_rand.clicked.connect(self._on_ins_plush_randomize)
+        plush_layout.addWidget(self.btn_ins_plush_rand)
+        inspect_layout.addWidget(self.frame_ins_plushie)
 
         self.frame_ins_cond = QFrame()
         cond_layout = QHBoxLayout(self.frame_ins_cond)
@@ -337,11 +454,12 @@ class ItemsTab(QWidget):
 
         common_layout.addWidget(QLabel("Label:"))
         self.txt_ins_label = QLineEdit()
+        self.txt_ins_label.setPlaceholderText("Optional label")
         self.txt_ins_label.textChanged.connect(self._on_ins_label_edited)
         common_layout.addWidget(self.txt_ins_label)
 
         common_layout.addWidget(QLabel("Swatch:"))
-        self.combo_ins_swatch = QComboBox()
+        self.combo_ins_swatch = NoWheelComboBox()
         for sw_idx, sw_name in enumerate(SWATCH_NAMES):
             pm = QPixmap(12, 12)
             r, g, b = SWATCH_COLORS[sw_idx]
@@ -355,26 +473,27 @@ class ItemsTab(QWidget):
         common_layout.addWidget(self.chk_ins_fav)
 
         self.chk_ins_container = QCheckBox("Storage Container")
-        self.chk_ins_container.setToolTip("Mark this item as a container so other items can be placed inside it")
+        self.chk_ins_container.setToolTip("Mark this modded/unknown item as a container so other items can be placed inside it")
         self.chk_ins_container.stateChanged.connect(self._on_ins_container_toggled)
         common_layout.addWidget(self.chk_ins_container)
 
         inspect_layout.addWidget(self.frame_ins_common)
 
-        # Generic itemComponents inspector for modded / multi-component items
+        # Generic itemComponents inspector for modded / unrecognized components
         self.frame_ins_components = QGroupBox("Components (Raw / Modded)")
         comp_box_layout = QVBoxLayout(self.frame_ins_components)
         comp_box_layout.setContentsMargins(8, 12, 8, 8)
         comp_box_layout.setSpacing(6)
 
-        self.table_components = QTableWidget()
+        self.table_components = NoTrapTableWidget()
         self.table_components.setColumnCount(3)
         self.table_components.setHorizontalHeaderLabels(["Component", "Field", "Value"])
         self.table_components.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table_components.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table_components.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table_components.verticalHeader().setVisible(False)
-        self.table_components.setMaximumHeight(110)
+        self.table_components.setMinimumHeight(90)
+        self.table_components.setMaximumHeight(180)
         self.table_components.cellChanged.connect(self._on_component_cell_changed)
         comp_box_layout.addWidget(self.table_components)
 
@@ -397,6 +516,7 @@ class ItemsTab(QWidget):
             self.frame_ins_battery,
             self.frame_ins_mag,
             self.frame_ins_gun,
+            self.frame_ins_plushie,
             self.frame_ins_cond,
             self.frame_ins_common,
             self.frame_ins_components,
@@ -404,7 +524,8 @@ class ItemsTab(QWidget):
             f.setVisible(False)
         self.combo_ins_dest.setEnabled(False)
 
-        bottom_layout.addWidget(self.inspect_box, 4)
+        self.inspect_scroll.setWidget(self.inspect_box)
+        bottom_layout.addWidget(self.inspect_scroll, 4)
 
         self.add_box = QGroupBox("Spawn Item")
         add_layout = QVBoxLayout(self.add_box)
@@ -412,14 +533,14 @@ class ItemsTab(QWidget):
 
         add_row1 = QHBoxLayout()
         add_row1.addWidget(QLabel("Item:"))
-        self.combo_add_item = QComboBox()
+        self.combo_add_item = NoWheelComboBox()
         self.combo_add_item.setIconSize(QSize(18, 18))
         setup_searchable_combo(self.combo_add_item, ITEM_IDS, get_item_icon)
         self.combo_add_item.currentTextChanged.connect(self._on_add_item_selection_changed)
         add_row1.addWidget(self.combo_add_item, 2)
 
         add_row1.addWidget(QLabel("Destination:"))
-        self.combo_add_dest = QComboBox()
+        self.combo_add_dest = NoWheelComboBox()
         add_row1.addWidget(self.combo_add_dest, 2)
 
         self.chk_spawn_autofill = QCheckBox("Autofill")
@@ -453,7 +574,7 @@ class ItemsTab(QWidget):
         add_liq_hdr.addWidget(btn_add_liq_empty)
         add_liq_layout.addLayout(add_liq_hdr)
 
-        self.table_add_liquids = QTableWidget()
+        self.table_add_liquids = NoTrapTableWidget()
         self.table_add_liquids.setColumnCount(3)
         self.table_add_liquids.setHorizontalHeaderLabels(["Liquid Type", "Amount (ml)", "Remove"])
         self.table_add_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -462,7 +583,7 @@ class ItemsTab(QWidget):
         self.table_add_liquids.verticalHeader().setVisible(False)
         self.table_add_liquids.verticalHeader().setDefaultSectionSize(30)
         self.table_add_liquids.setMinimumHeight(96)
-        self.table_add_liquids.setMaximumHeight(140)
+        self.table_add_liquids.setMaximumHeight(160)
         add_liq_layout.addWidget(self.table_add_liquids)
         self.frame_add_liquid.setVisible(False)
         add_layout.addWidget(self.frame_add_liquid)
@@ -471,7 +592,7 @@ class ItemsTab(QWidget):
         self.lbl_add_stat = QLabel("Condition (%):")
         self.add_row2.addWidget(self.lbl_add_stat)
 
-        self.combo_add_bat_type = QComboBox()
+        self.combo_add_bat_type = NoWheelComboBox()
         self.combo_add_bat_type.addItems(["smallbattery", "mediumbattery", "largebattery"])
         self.combo_add_bat_type.setVisible(False)
         self.add_row2.addWidget(self.combo_add_bat_type)
@@ -583,13 +704,14 @@ class ItemsTab(QWidget):
             cap = lstate["capacity"]
             total = lstate["total_amount"]
             if not stack or total <= 0.0:
-                def_liq = (get_item_meta(item_id).get("defaultLiquid") or "water")
-                return f"Liquid: EMPTY (0 / {cap:.0f} ml)", "#f87171", get_liquid_icon(def_liq)
-            lead_icon = get_liquid_icon(stack[0]["liquidId"])
+                cap_str = f" (0 / {cap:.0f} ml)" if cap > 0 else " (0 ml)"
+                return f"Liquid: EMPTY{cap_str}", "#f87171", QIcon()
             if len(stack) == 1:
-                return f"Liquid: {stack[0]['liquidId']} ({stack[0]['amount']:.1f} / {cap:.0f} ml)", "#34d399", lead_icon
+                cap_str = f" / {cap:.0f} ml" if cap > 0 else " ml"
+                return f"Liquid: {stack[0]['liquidId']} ({stack[0]['amount']:.1f}{cap_str})", "#34d399", QIcon()
             summary = ", ".join(f"{s['liquidId']} ({s['amount']:.0f})" for s in stack)
-            return f"Liquid [{len(stack)}]: {summary} [{total:.0f}/{cap:.0f} ml]", "#34d399", lead_icon
+            cap_str = f"[{total:.0f}/{cap:.0f} ml]" if cap > 0 else f"[{total:.0f} ml]"
+            return f"Liquid [{len(stack)}]: {summary} {cap_str}", "#34d399", QIcon()
 
         if is_battery_item(item_id, comp):
             bstate = get_battery_state(item, comp)
@@ -633,21 +755,53 @@ class ItemsTab(QWidget):
         cond_pct = safe_float(item.get("condition"), 1.0) * 100.0
         return f"{cond_pct:.1f}%", "#e2e8f0", QIcon()
 
-    def _update_encumbrance_badge(self, total_weight: float, total_count: int, visible_count: int | None = None):
+    def _apply_status_cell_data(self, stat_item: QTableWidgetItem, item: dict, comp: dict):
+        status_text, status_color, status_icon = self._format_status(item, comp)
+        stat_item.setText(status_text)
+        stat_item.setIcon(status_icon)
+        stat_item.setForeground(QBrush(QColor(status_color)))
+        item_id = str(item.get("id") or "")
+        if is_liquid_container(item_id, comp):
+            lstate = get_liquid_state(item, comp)
+            stack = lstate["stack"]
+            if stack:
+                stat_item.setData(LIQUID_STACK_ROLE, [(s["liquidId"], s["amount"]) for s in stack])
+                stat_item.setData(LIQUID_CAP_ROLE, lstate["capacity"])
+                lines = [f"• {s['liquidId']}: {s['amount']:.1f} ml" for s in stack]
+                if lstate["capacity"] > 0:
+                    lines.append(f"Total: {lstate['total_amount']:.1f} / {lstate['capacity']:.0f} ml")
+                stat_item.setToolTip("\n".join(lines))
+                return
+        stat_item.setData(LIQUID_STACK_ROLE, None)
+        stat_item.setData(LIQUID_CAP_ROLE, None)
+        stat_item.setToolTip("")
+
+    def _update_encumbrance_badge(
+        self,
+        eff_weight: float,
+        raw_weight: float,
+        has_estimated: bool,
+        total_count: int,
+        visible_count: int | None = None,
+    ):
         max_enc = calculate_max_encumbrance(self.data or {})
         cnt_str = f"{total_count} items" if (visible_count is None or visible_count == total_count) else f"{visible_count}/{total_count} items"
-        self.lbl_total_weight.setText(f"{cnt_str} | {total_weight:.2f} / {max_enc:.2f} u")
-        if total_weight > max_enc:
+        self.lbl_total_weight.setText(f"{cnt_str} | {eff_weight:.2f} / {max_enc:.2f} u")
+        if eff_weight > max_enc:
             color, state = "#f87171", "Overencumbered"
-        elif total_weight >= max_enc * 0.85:
+        elif eff_weight >= max_enc * 0.85:
             color, state = "#facc15", "Near encumbrance limit"
         else:
             color, state = "#34d399", "Normal encumbrance"
         self.lbl_total_weight.setStyleSheet(f"font-weight: 600; color: {color}; padding: 0 8px;")
-        self.lbl_total_weight.setToolTip(
-            f"{state}: {total_weight:.2f} u carried / {max_enc:.2f} u max\n"
-            f"(Calculated from STR/RES, hunger, thirst, sickness, and encumbrancecap)"
-        )
+        tip_lines = [
+            f"{state}: {eff_weight:.2f} u effective / {max_enc:.2f} u max",
+            f"Raw item sum (before container reductions): {raw_weight:.2f} u",
+            "(Uses Body.GetTotalEncumberance + STR/RES/hunger/thirst/sickness formula)",
+        ]
+        if has_estimated:
+            tip_lines.append("Note: Modded items/containers without metadata use fallback 1.0 u / 1.0x mult.")
+        self.lbl_total_weight.setToolTip("\n".join(tip_lines))
 
     def populate_table(self):
         if not self.data:
@@ -667,7 +821,7 @@ class ItemsTab(QWidget):
         else:
             self.btn_fix_orphans.setVisible(False)
 
-        total_weight = sum(calculate_item_weight(it) for it in items)
+        eff_weight, raw_weight, has_estimated = calculate_total_encumbrance(self.data)
         self.table.setRowCount(len(items))
 
         filter_text = self.txt_filter.text().strip().lower()
@@ -685,7 +839,7 @@ class ItemsTab(QWidget):
             is_orphan = h_info.get("is_orphan", False)
             weight = calculate_item_weight(item)
 
-            status_text, status_color, status_icon = self._format_status(item, comp)
+            status_text, _, _ = self._format_status(item, comp)
 
             matches_text = not filter_text or (
                 filter_text in item_id.lower()
@@ -723,7 +877,8 @@ class ItemsTab(QWidget):
             self.table.setItem(row, 0, it_idx)
 
             it_id = QTableWidgetItem(item_id)
-            icon = get_item_icon(item_id)
+            it_id.setFlags(it_id.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            icon = get_item_display_icon(item, comp)
             if not icon.isNull():
                 it_id.setIcon(icon)
             if is_orphan:
@@ -744,24 +899,37 @@ class ItemsTab(QWidget):
             loc_item.setFlags(loc_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 2, loc_item)
 
-            stat_item = QTableWidgetItem(status_text)
-            if not status_icon.isNull():
-                stat_item.setIcon(status_icon)
-            stat_item.setForeground(QBrush(QColor(status_color)))
+            stat_item = QTableWidgetItem()
+            stat_item.setFlags(stat_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self._apply_status_cell_data(stat_item, item, comp)
             self.table.setItem(row, 3, stat_item)
 
             w_item = QTableWidgetItem(f"{weight:.2f} u")
             w_item.setFlags(w_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 4, w_item)
 
-            self.table.setItem(row, 5, QTableWidgetItem(str(safe_int(item.get("slot"), 0))))
+            slot_item = QTableWidgetItem(str(safe_int(item.get("slot"), 0)))
+            slot_item.setFlags(slot_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(row, 5, slot_item)
 
             wear = item.get("wearSlot")
-            self.table.setItem(row, 6, QTableWidgetItem(str(wear if wear is not None else "")))
-            self.table.setItem(row, 7, QTableWidgetItem(label))
-            self.table.setItem(row, 8, QTableWidgetItem("Yes" if safe_bool(item.get("favourited")) else "No"))
+            wear_item = QTableWidgetItem(str(wear) if wear else "N/a")
+            wear_item.setFlags(wear_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            if not wear:
+                wear_item.setForeground(QBrush(QColor("#64748b")))
+            self.table.setItem(row, 6, wear_item)
 
-        self._update_encumbrance_badge(total_weight, len(items), visible_count)
+            lbl_item = QTableWidgetItem(label if label else "[N/a]")
+            lbl_item.setFlags(lbl_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            if not label:
+                lbl_item.setForeground(QBrush(QColor("#64748b")))
+            self.table.setItem(row, 7, lbl_item)
+
+            fav_item = QTableWidgetItem("Yes" if safe_bool(item.get("favourited")) else "No")
+            fav_item.setFlags(fav_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(row, 8, fav_item)
+
+        self._update_encumbrance_badge(eff_weight, raw_weight, has_estimated, len(items), visible_count)
 
         self._item_sorter.apply()
         self.table.setUpdatesEnabled(True)
@@ -794,21 +962,23 @@ class ItemsTab(QWidget):
         v_row = self._visual_row_for_index(row)
         item = items[row]
         comp = comps[row] if row < len(comps) else {}
-        status_text, status_color, status_icon = self._format_status(item, comp)
+
+        it_id = self.table.item(v_row, 1)
+        if it_id:
+            icon = get_item_display_icon(item, comp)
+            it_id.setIcon(icon if not icon.isNull() else QIcon())
 
         stat_item = self.table.item(v_row, 3)
         if stat_item:
-            stat_item.setText(status_text)
-            stat_item.setIcon(status_icon)
-            stat_item.setForeground(QBrush(QColor(status_color)))
+            self._apply_status_cell_data(stat_item, item, comp)
 
         weight = calculate_item_weight(item)
         w_item = self.table.item(v_row, 4)
         if w_item:
             w_item.setText(f"{weight:.2f} u")
 
-        total_weight = sum(calculate_item_weight(it) for it in items)
-        self._update_encumbrance_badge(total_weight, len(items))
+        eff_weight, raw_weight, has_estimated = calculate_total_encumbrance(self.data)
+        self._update_encumbrance_badge(eff_weight, raw_weight, has_estimated, len(items))
 
     def _apply_filter(self):
         self.populate_table()
@@ -890,6 +1060,7 @@ class ItemsTab(QWidget):
                 self.frame_ins_battery,
                 self.frame_ins_mag,
                 self.frame_ins_gun,
+                self.frame_ins_plushie,
                 self.frame_ins_cond,
                 self.frame_ins_common,
                 self.frame_ins_components,
@@ -904,7 +1075,7 @@ class ItemsTab(QWidget):
         item_id = str(item.get("id") or "")
 
         self._is_updating = True
-        icon = get_item_icon(item_id)
+        icon = get_item_display_icon(item, comp)
         if not icon.isNull():
             self.lbl_ins_icon.setPixmap(icon.pixmap(24, 24))
         else:
@@ -936,23 +1107,32 @@ class ItemsTab(QWidget):
                     self.combo_ins_dest.blockSignals(False)
                     break
 
+        is_vanilla = (item_id in ITEM_METADATA)
         is_liq = is_liquid_container(item_id, comp)
         is_bat = is_battery_item(item_id, comp)
         is_mag = is_magazine_item(item_id, comp)
         is_gun = is_gun_item(item_id, comp)
+        is_plush = is_plushie_item(item_id, comp)
 
         self.frame_ins_liquid.setVisible(is_liq)
         self.frame_ins_battery.setVisible(is_bat)
         self.frame_ins_mag.setVisible(is_mag)
         self.frame_ins_gun.setVisible(is_gun)
+        self.frame_ins_plushie.setVisible(is_plush)
         self.frame_ins_cond.setVisible(not is_liq and not is_bat)
         self.frame_ins_common.setVisible(True)
-        self.frame_ins_components.setVisible(True)
+        self.chk_ins_container.setVisible(not is_vanilla)
         self.lbl_ins_placeholder.setVisible(False)
         self.combo_ins_dest.setEnabled(True)
 
         if is_liq:
             self._populate_inspector_liquids(item, comp)
+
+        if is_plush:
+            p_idx = get_plushie_state(item, comp)
+            self.combo_ins_plush.blockSignals(True)
+            self.combo_ins_plush.setCurrentIndex(p_idx + 1 if 0 <= p_idx < len(PLUSHIE_SPRITES) else 0)
+            self.combo_ins_plush.blockSignals(False)
 
         if is_bat:
             bstate = get_battery_state(item, comp)
@@ -1039,19 +1219,23 @@ class ItemsTab(QWidget):
         self.chk_ins_container.setChecked(bool(is_cont))
         self.chk_ins_container.blockSignals(False)
 
-        self._populate_inspector_components(comp)
+        self._populate_inspector_components(comp, is_vanilla=(item_id in ITEM_METADATA))
         self._is_updating = False
 
-    def _populate_inspector_components(self, comp: dict):
+    def _populate_inspector_components(self, comp: dict, is_vanilla: bool = False):
         self.table_components.blockSignals(True)
         rows = []
         if isinstance(comp, dict):
             for c_key, fields in comp.items():
+                if c_key in STANDARD_MANAGED_COMPONENTS:
+                    continue
                 short_name = str(c_key).split(",")[0].strip()
                 if isinstance(fields, dict):
                     for f_key, val in fields.items():
+                        if isinstance(val, (list, dict)):
+                            continue
                         rows.append((c_key, short_name, str(f_key), val))
-                else:
+                elif not isinstance(fields, (list, dict)):
                     rows.append((c_key, short_name, "(value)", fields))
 
         self.table_components.setRowCount(len(rows))
@@ -1066,6 +1250,8 @@ class ItemsTab(QWidget):
             self.table_components.setItem(r_idx, 1, f_item)
 
             self.table_components.setItem(r_idx, 2, QTableWidgetItem(str(val)))
+        self.table_components.setMinimumHeight(min(180, max(72, 30 + 28 * len(rows))))
+        self.frame_ins_components.setVisible((not is_vanilla) or (len(rows) > 0))
         self.table_components.blockSignals(False)
 
     def _on_component_cell_changed(self, c_row: int, col: int):
@@ -1102,8 +1288,9 @@ class ItemsTab(QWidget):
         if not self.data:
             return
         row = self._selected_item_index()
+        items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
-        if not (0 <= row < len(comps)):
+        if not (0 <= row < len(comps)) or not (0 <= row < len(items)):
             return
         comp = comps[row]
         existing = list(comp.keys()) if isinstance(comp, dict) else []
@@ -1121,16 +1308,18 @@ class ItemsTab(QWidget):
         c_dict = comp.setdefault(c_key.strip(), {})
         if isinstance(c_dict, dict):
             c_dict[f_key.strip()] = parse_dynamic_value(val_txt)
-        self._populate_inspector_components(comp)
+        is_van = str(items[row].get("id") or "") in ITEM_METADATA
+        self._populate_inspector_components(comp, is_vanilla=is_van)
         self._update_single_row_display(row)
 
     def _on_del_component_field(self):
         if not self.data:
             return
         row = self._selected_item_index()
+        items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         c_row = self.table_components.currentRow()
-        if not (0 <= row < len(comps)) or c_row < 0:
+        if not (0 <= row < len(comps)) or not (0 <= row < len(items)) or c_row < 0:
             return
         comp = comps[row]
         c_item = self.table_components.item(c_row, 0)
@@ -1143,15 +1332,17 @@ class ItemsTab(QWidget):
             comp[c_key].pop(f_key, None)
             if not comp[c_key]:
                 comp.pop(c_key, None)
-        self._populate_inspector_components(comp)
+        is_van = str(items[row].get("id") or "") in ITEM_METADATA
+        self._populate_inspector_components(comp, is_vanilla=is_van)
         self._update_single_row_display(row)
 
     def _populate_liquid_table(self, table: QTableWidget, stack: list[dict], cap: float, on_edit, on_delete):
         table.blockSignals(True)
         table.setRowCount(len(stack))
+        max_amt = max([100000.0, cap] + [safe_float(s.get("amount"), 0.0, 0.0) for s in stack])
 
         for s_idx, s in enumerate(stack):
-            combo = QComboBox()
+            combo = NoWheelComboBox()
             combo.setIconSize(QSize(16, 16))
             combo.setMinimumWidth(160)
             combo.view().setMinimumWidth(230)
@@ -1167,8 +1358,8 @@ class ItemsTab(QWidget):
                 combo.lineEdit().editingFinished.connect(lambda r=s_idx: on_edit(r))
             table.setCellWidget(s_idx, 0, combo)
 
-            spin = float_spin(0.0, max(1.0, cap))
-            spin.setValue(safe_float(s["amount"], 0.0, 0.0, max(1.0, cap)))
+            spin = float_spin(0.0, max_amt)
+            spin.setValue(safe_float(s["amount"], 0.0, 0.0, max_amt))
             spin.valueChanged.connect(lambda _, r=s_idx: on_edit(r))
             table.setCellWidget(s_idx, 1, spin)
 
@@ -1177,6 +1368,7 @@ class ItemsTab(QWidget):
             btn_del.clicked.connect(lambda _, r=s_idx: on_delete(r))
             table.setCellWidget(s_idx, 2, btn_del)
 
+        table.setMinimumHeight(min(240, max(96, 32 + 30 * len(stack))))
         table.blockSignals(False)
 
     def _populate_inspector_liquids(self, item: dict, comp: dict):
@@ -1184,7 +1376,8 @@ class ItemsTab(QWidget):
         stack = lstate["stack"]
         cap = lstate["capacity"]
         total = lstate["total_amount"]
-        self.lbl_ins_liq_info.setText(f"Liquids ({total:.1f} / {cap:.0f} ml):")
+        cap_str = f"{cap:.0f}" if cap > 0 else "?"
+        self.lbl_ins_liq_info.setText(f"Liquids ({total:.1f} / {cap_str} ml):")
         self._populate_liquid_table(
             self.table_liquids,
             stack,
@@ -1208,10 +1401,11 @@ class ItemsTab(QWidget):
                 new_stack.append({"liquidId": combo.currentText().strip(), "amount": spin.value()})
 
         set_liquid_stack(items[row], comps[row], new_stack)
-        total = sum(s["amount"] for s in new_stack)
-        meta = get_item_meta(items[row].get("id", ""))
-        cap = safe_float(meta.get("capacity"), 100.0)
-        self.lbl_ins_liq_info.setText(f"Liquids ({total:.1f} / {cap:.0f} ml):")
+        lstate = get_liquid_state(items[row], comps[row])
+        cap = lstate["capacity"]
+        total = lstate["total_amount"]
+        cap_str = f"{cap:.0f}" if cap > 0 else "?"
+        self.lbl_ins_liq_info.setText(f"Liquids ({total:.1f} / {cap_str} ml):")
         self._update_single_row_display(row)
 
     def _on_liquid_row_delete(self, row_idx: int):
@@ -1407,16 +1601,40 @@ class ItemsTab(QWidget):
             items[row]["condition"] = self.spin_ins_cond.value() / 100.0
             self._update_single_row_display(row)
 
+    def _on_ins_plush_changed(self):
+        if self._is_updating or not self.data:
+            return
+        row = self._selected_item_index()
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= row < len(items)):
+            return
+        while len(comps) <= row:
+            comps.append({})
+        p_idx = self.combo_ins_plush.currentIndex() - 1
+        set_plushie_index(comps[row], p_idx)
+        icon = get_item_display_icon(items[row], comps[row])
+        if not icon.isNull():
+            self.lbl_ins_icon.setPixmap(icon.pixmap(24, 24))
+        self._update_single_row_display(row)
+
+    def _on_ins_plush_randomize(self):
+        if not self.data:
+            return
+        self.combo_ins_plush.setCurrentIndex(random.randrange(len(PLUSHIE_SPRITES)) + 1)
+
     def _on_ins_label_edited(self):
         if self._is_updating or not self.data:
             return
         row = self._selected_item_index()
         items = self.data.get("items") or []
         if 0 <= row < len(items):
-            items[row]["label"] = self.txt_ins_label.text().strip()
+            lbl = self.txt_ins_label.text().strip()
+            items[row]["label"] = lbl
             item_tbl = self.table.item(self._visual_row_for_index(row), 7)
             if item_tbl:
-                item_tbl.setText(items[row]["label"])
+                item_tbl.setText(lbl if lbl else "[N/a]")
+                item_tbl.setForeground(QBrush(QColor("#e2e8f0" if lbl else "#64748b")))
 
     def _on_ins_swatch_changed(self):
         if self._is_updating or not self.data:
@@ -1472,7 +1690,7 @@ class ItemsTab(QWidget):
         self._update_container_filter_options()
         self._update_destination_options()
         self.populate_table()
-        self.table.setCurrentCell(row, 1)
+        self.table.setCurrentCell(self._visual_row_for_index(row), 1)
 
     def _on_ins_dest_changed(self):
         if self._is_updating or not self.data:
@@ -1866,7 +2084,7 @@ class ItemsTab(QWidget):
         layout.addWidget(QLabel(f"The following {len(orphan_indices)} item(s) have missing parent containers:\n{names_str}\n"))
         layout.addWidget(QLabel("Select a valid destination container or slot to move them to:"))
 
-        combo_dest = QComboBox()
+        combo_dest = NoWheelComboBox()
         dest_list = getattr(self, "dest_list", [])
         for d in dest_list:
             combo_dest.addItem(d["label"])

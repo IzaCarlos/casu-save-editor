@@ -574,6 +574,74 @@ def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
     assert win.tab_items.table.item(splint_row, 3).icon().isNull() is True
 
 
+def test_gui_vanilla_controls_placeholders_empty_droplet_and_plushies(qapp):
+    from core.item_meta import WATER_COMP_KEY, PLUSH_COMP_KEY
+    from gui.tab_items import LIQUID_STACK_ROLE
+    from gui.widgets import get_liquid_color, NoWheelComboBox
+    from PyQt6.QtGui import QWheelEvent
+    from PyQt6.QtCore import QPoint, QPointF
+
+    win = MainWindow()
+    data = {
+        "items": [
+            {"id": "foliage", "condition": 1.0, "slot": 0, "wearSlot": None, "label": "", "favourited": False},
+            {"id": "liquidcentrifuge", "condition": 0.0, "slot": 1, "wearSlot": None, "label": "", "favourited": False},
+            {"id": "waterjug", "condition": 1.0, "slot": 2, "wearSlot": None, "label": "jug1", "favourited": False},
+            {"id": "plushie", "condition": 1.0, "slot": 3, "wearSlot": None, "label": "", "favourited": False},
+        ],
+        "itemComponents": [
+            {},
+            {WATER_COMP_KEY: {"stack": []}},
+            {WATER_COMP_KEY: {"stack": [{"liquidId": "uumatter", "amount": 50.0}, {"liquidId": "water", "amount": 50.0}]}},
+            {PLUSH_COMP_KEY: {"index": 3}},
+        ],
+        "limbs": [{"skinHealth": 100.0, "muscleHealth": 100.0, "boneHealTimer": -555.25}],
+        "body": {},
+    }
+    win.tab_items.load_data(data)
+    t = win.tab_items
+
+    # Wear slot & label placeholders
+    assert t.table.item(0, 6).text() == "N/a"
+    assert t.table.item(0, 7).text() == "[N/a]"
+    assert t.table.item(2, 7).text() == "jug1"
+
+    # Vanilla foliage hides container checkbox & raw component inspector
+    t.table.setCurrentCell(0, 1)
+    t._on_table_selection_changed()
+    assert t.chk_ins_container.isHidden() is True
+    assert t.frame_ins_components.isHidden() is True
+
+    # Empty liquid container has NO droplet icon
+    assert t.table.item(1, 3).icon().isNull() is True
+    assert "EMPTY" in t.table.item(1, 3).text()
+
+    # Multi-liquid cell carries inline LIQUID_STACK_ROLE pairs and modded liquid has unique color
+    pairs = t.table.item(2, 3).data(LIQUID_STACK_ROLE)
+    assert pairs == [("uumatter", 50.0), ("water", 50.0)]
+    assert get_liquid_color("uumatter") != get_liquid_color("hydrochloricacid")
+
+    # Plushie resolves variant sprite and exposes plushie selector
+    assert not t.table.item(3, 1).icon().isNull()
+    t.table.setCurrentCell(3, 1)
+    t._on_table_selection_changed()
+    assert not t.frame_ins_plushie.isHidden()
+    assert t.combo_ins_plush.currentIndex() == 4  # -1 + 3 + 1 -> index 3 ("shark")
+
+    # NoWheelComboBox ignores wheel scrolling
+    cb = NoWheelComboBox()
+    cb.addItems(["water", "saline", "blood"])
+    cb.setCurrentIndex(1)
+    ev = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 120), QPoint(0, 120), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    qapp.sendEvent(cb, ev)
+    assert cb.currentIndex() == 1
+
+    # boneHealTimer keeps negative values without clamping
+    win.tab_limbs.load_data(data)
+    assert win.tab_limbs.table_custom.item(0, 1).text() == "-555.25"
+
+
+
 
 
 

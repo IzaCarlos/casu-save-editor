@@ -396,4 +396,29 @@ def test_normalize_item_indices_and_free_slot():
     assert [it["id"] for it in data["items"]] == ["sickle", "gravbag", "splint", "bigpack", "bandage"]
 
 
+def test_encumbrance_reduction_and_modded_liquid_capacity():
+    from core.item_meta import calculate_total_encumbrance, get_liquid_state, WATER_COMP_KEY
+
+    # Medkit (1.2 u) holding a splint (1.0 u) at 0.15x container multiplier
+    data = {
+        "items": [
+            {"id": "medkit", "condition": 1.0, "slot": 0, "wearSlot": None},
+            {"id": "splint", "condition": 1.0, "slot": 0, "wearSlot": None},
+        ],
+        "itemComponents": [{}, {}],
+    }
+    eff, raw, est = calculate_total_encumbrance(data)
+    assert est is False
+    assert raw == 2.2
+    assert eff == round(1.2 + 1.0 * 0.15, 2)
+
+    # Modded liquid container infers capacity from total / condition
+    mod_item = {"id": "bloodlustcanteen", "condition": 0.83, "slot": -1, "wearSlot": "thighback"}
+    mod_comp = {WATER_COMP_KEY: {"stack": [{"liquidId": "saline", "amount": 8300.0}]}}
+    lstate = get_liquid_state(mod_item, mod_comp)
+    assert lstate["capacity"] == 10000.0
+    assert lstate["total_amount"] == 8300.0
+
+
+
 

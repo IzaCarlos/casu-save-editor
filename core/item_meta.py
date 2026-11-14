@@ -95,6 +95,52 @@ BATTERY_COMP_KEY = "BatteryItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutr
 PAINKILLERS_COMP_KEY = "Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 AMMO_COMP_KEY = "AmmoScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 GUN_COMP_KEY = "GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+PLUSH_COMP_KEY = "PlushScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+
+STANDARD_MANAGED_COMPONENTS = {
+    WATER_COMP_KEY,
+    BATTERY_COMP_KEY,
+    AMMO_COMP_KEY,
+    GUN_COMP_KEY,
+    PLUSH_COMP_KEY,
+}
+
+# Ordered to match plushie.prefab PlushScript.possibleSprites
+PLUSHIE_SPRITES = [
+    "weh", "friend", "orange", "shark", "bunny", "experimentplush",
+    "taco", "akitu", "robot", "moffee", "alien", "penter",
+    "bot", "gort", "jimmy", "wick", "brownbunny", "ams",
+    "redfox", "das", "weeb", "human", "pluh",
+]
+
+# Container.encumberanceMult from game prefabs
+CONTAINER_ENCUMBRANCE_MULT = {
+    "bandolier": 0.1,
+    "belt": 0.4,
+    "bigpack": 0.55,
+    "box": 0.75,
+    "brokenbag": 0.45,
+    "bucketofnochicken": 0.9,
+    "duffelbag": 0.55,
+    "fannypack": 0.35,
+    "foliagebag": 0.75,
+    "gravbag": 0.0,
+    "hoodie": 0.15,
+    "jetpack": 0.3,
+    "legpouch": 0.25,
+    "materialpouch": 0.2,
+    "medkit": 0.15,
+    "minifleshrebuilder": 0.1,
+    "nopopcorn": 0.8,
+    "plasticbag": 0.5,
+    "pouch": 0.35,
+    "purse": 0.35,
+    "slingbag": 0.6,
+    "smallpack": 0.5,
+    "toolbox": 0.25,
+    "trashbag": 0.5,
+    "traumarig": 0.3,
+}
 
 MAGAZINE_DATA = {
     "smallmagazine": {
@@ -188,13 +234,31 @@ def is_storage_container(item_id: str) -> bool:
         return False
     if item_id in CUSTOM_NON_CONTAINER_IDS:
         return False
-    if (
-        item_id in CONTAINER_IDS
-        or item_id in CUSTOM_CONTAINER_IDS
-        or item_id in DYNAMIC_CONTAINER_IDS
-    ):
+    if item_id in CONTAINER_IDS:
         return True
-    return False
+    if item_id in ITEM_METADATA:
+        return False
+    return item_id in CUSTOM_CONTAINER_IDS or item_id in DYNAMIC_CONTAINER_IDS
+
+
+def is_plushie_item(item_id: str, comp_dict: dict | None = None) -> bool:
+    if item_id == "plushie":
+        return True
+    return bool(comp_dict and PLUSH_COMP_KEY in comp_dict)
+
+
+def get_plushie_state(item: dict, comp_dict: dict | None) -> int:
+    if comp_dict and PLUSH_COMP_KEY in comp_dict:
+        p_data = comp_dict[PLUSH_COMP_KEY]
+        if isinstance(p_data, dict):
+            return safe_int(p_data.get("index"), -1, -1, len(PLUSHIE_SPRITES) - 1)
+    return -1
+
+
+def set_plushie_index(comp_dict: dict, index: int) -> None:
+    if PLUSH_COMP_KEY not in comp_dict or not isinstance(comp_dict[PLUSH_COMP_KEY], dict):
+        comp_dict[PLUSH_COMP_KEY] = {}
+    comp_dict[PLUSH_COMP_KEY]["index"] = safe_int(index, -1, -1, len(PLUSHIE_SPRITES) - 1)
 
 
 def is_wearable_in_slot(item_id: str, wear_slot: str, is_root: bool = False) -> bool:
@@ -216,6 +280,51 @@ def calculate_item_weight(item: dict) -> float:
         # Mathf.Lerp(0.1f, Stats.weight, condition)
         return round(0.1 + (base_weight - 0.1) * cond, 2)
     return round(base_weight, 2)
+
+
+def get_container_encumbrance_mult(item: dict, comp_dict: dict | None = None) -> tuple[float, bool]:
+    """Returns (encumberanceMult, is_known) for a container item."""
+    item_id = str(item.get("id") or "")
+    if item_id == "gravbag":
+        bstate = get_battery_state(item, comp_dict)
+        has_charge = bstate["has_battery"] and bstate["charge_pct"] > 0.0
+        return (0.0 if has_charge else 1.0), True
+    if item_id in CONTAINER_ENCUMBRANCE_MULT:
+        return CONTAINER_ENCUMBRANCE_MULT[item_id], True
+    return 1.0, False
+
+
+def calculate_total_encumbrance(data: dict) -> tuple[float, float, bool]:
+    """Matches Body.GetTotalEncumberance(); returns (effective, raw_sum, has_modded_estimates)."""
+    items = (data or {}).get("items") or []
+    comps = (data or {}).get("itemComponents") or []
+    hierarchy = analyze_item_hierarchy(items)
+    container_mults: dict[int, float] = {}
+    has_estimated = False
+
+    for h in hierarchy:
+        idx = h["index"]
+        it = items[idx]
+        if str(it.get("id") or "") not in ITEM_METADATA:
+            has_estimated = True
+        if h["is_container"]:
+            cp = comps[idx] if idx < len(comps) else {}
+            mult, known = get_container_encumbrance_mult(it, cp)
+            container_mults[idx] = mult
+            if not known and any(ch["parent_idx"] == idx for ch in hierarchy):
+                has_estimated = True
+
+    effective = 0.0
+    raw_sum = 0.0
+    for h in hierarchy:
+        w = h["weight"]
+        raw_sum += w
+        p_idx = h.get("parent_idx")
+        if p_idx is not None and p_idx in container_mults:
+            effective += w * container_mults[p_idx]
+        else:
+            effective += w
+    return round(effective, 2), round(raw_sum, 2), has_estimated
 
 
 def calculate_max_encumbrance(data: dict) -> float:
@@ -395,9 +504,10 @@ def get_available_destinations(items: list[dict]) -> list[dict]:
 def get_liquid_state(item: dict, comp_dict: dict | None) -> dict:
     item_id = item.get("id", "")
     meta = get_item_meta(item_id)
-    capacity = float(meta.get("capacity", 100.0))
+    has_known_cap = "capacity" in meta
+    capacity = float(meta.get("capacity", 100.0)) if has_known_cap else 0.0
     default_contents = meta.get("defaultContents", [])
-    if not default_contents:
+    if not default_contents and has_known_cap:
         def_liq = meta.get("defaultLiquid", "water")
         def_amt = float(meta.get("defaultLiquidAmount", capacity))
         default_contents = [{"liquidId": def_liq, "amount": def_amt}]
@@ -423,6 +533,13 @@ def get_liquid_state(item: dict, comp_dict: dict | None) -> dict:
                 })
 
     total_amt = sum(s["amount"] for s in stack)
+    if not has_known_cap:
+        cond = safe_float(item.get("condition"), 0.0, 0.0, 1.0)
+        if total_amt > 0.0 and cond > 0.001:
+            capacity = round(total_amt / cond, 1)
+        else:
+            capacity = total_amt
+
     return {
         "is_liquid": True,
         "capacity": capacity,

@@ -1,4 +1,7 @@
 import os
+import hashlib
+import colorsys
+import random
 from PyQt6.QtWidgets import (
     QSpinBox,
     QDoubleSpinBox,
@@ -12,15 +15,34 @@ from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QImage
 
 from core.constants import INT32_MAX
 from core.liquid_colors import LIQUID_COLORS
+from core.item_meta import PLUSHIE_SPRITES, is_plushie_item, get_plushie_state
 
 _ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ITEMS_DIR = os.path.join(_ROOT_DIR, "assets", "items")
+_PLUSHIES_DIR = os.path.join(_ROOT_DIR, "assets", "plushies")
 _PAPERDOLL_DIR = os.path.join(_ROOT_DIR, "assets", "paperdoll")
 _DROPLET_PATH = os.path.join(_ROOT_DIR, "assets", "droplet.png")
 
 _ICON_CACHE: dict[str, QIcon] = {}
+_PLUSHIE_ICON_CACHE: dict[int, QIcon] = {}
+_PLUSH_RANDOM_ASSIGN: dict[int, int] = {}
 _LIQUID_ICON_CACHE: dict[str, QIcon] = {}
 _PIXMAP_CACHE: dict[str, QPixmap] = {}
+
+
+class NoWheelComboBox(QComboBox):
+    def wheelEvent(self, event):
+        event.ignore()
+
+
+class NoTrapTableWidget(QTableWidget):
+    """Passes wheel events to parent scroll area when this table doesn't scroll vertically."""
+
+    def wheelEvent(self, event):
+        if self.verticalScrollBar().maximum() <= 0:
+            event.ignore()
+        else:
+            super().wheelEvent(event)
 
 
 class NoWheelSpinBox(QSpinBox):
@@ -84,6 +106,43 @@ def get_item_icon(item_id: str) -> QIcon:
     return icon
 
 
+def get_plushie_icon(index: int) -> QIcon:
+    if not (0 <= index < len(PLUSHIE_SPRITES)):
+        return get_item_icon("plushie")
+    if index in _PLUSHIE_ICON_CACHE:
+        return _PLUSHIE_ICON_CACHE[index]
+    path = os.path.join(_PLUSHIES_DIR, f"{PLUSHIE_SPRITES[index]}.png")
+    icon = _scale_to_icon(QPixmap(path)) if os.path.isfile(path) else get_item_icon("plushie")
+    _PLUSHIE_ICON_CACHE[index] = icon
+    return icon
+
+
+def get_item_display_icon(item: dict, comp_dict: dict | None = None) -> QIcon:
+    item_id = str(item.get("id") or "")
+    if is_plushie_item(item_id, comp_dict):
+        idx = get_plushie_state(item, comp_dict)
+        if not (0 <= idx < len(PLUSHIE_SPRITES)):
+            key = id(item)
+            if key not in _PLUSH_RANDOM_ASSIGN:
+                _PLUSH_RANDOM_ASSIGN[key] = random.randrange(len(PLUSHIE_SPRITES))
+            idx = _PLUSH_RANDOM_ASSIGN[key]
+        return get_plushie_icon(idx)
+    return get_item_icon(item_id)
+
+
+def get_liquid_color(liquid_id: str) -> tuple[int, int, int]:
+    key = (liquid_id or "").strip().lower()
+    if key in LIQUID_COLORS:
+        return LIQUID_COLORS[key]
+    # Deterministic vivid tint per modded liquid ID
+    digest = hashlib.md5(key.encode("utf-8")).digest()
+    hue = int.from_bytes(digest[:2], "big") / 65535.0
+    sat = 0.65 + (digest[2] / 255.0) * 0.25
+    val = 0.85 + (digest[3] / 255.0) * 0.13
+    rf, gf, bf = colorsys.hsv_to_rgb(hue, sat, val)
+    return (int(rf * 255), int(gf * 255), int(bf * 255))
+
+
 def get_liquid_icon(liquid_id: str) -> QIcon:
     key = (liquid_id or "").strip().lower()
     if not key:
@@ -97,7 +156,7 @@ def get_liquid_icon(liquid_id: str) -> QIcon:
         if pm.isNull():
             icon = QIcon()
         else:
-            r, g, b = LIQUID_COLORS.get(key, (180, 200, 225))
+            r, g, b = get_liquid_color(key)
             img = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
             p = QPainter(img)
             # Multiply RGB shading, then restore original droplet alpha channel

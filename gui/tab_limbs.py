@@ -21,7 +21,7 @@ from PyQt6.QtGui import QColor, QBrush
 
 from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool, parse_dynamic_value
 from core.modifier import heal_limbs, set_limb_prosthetic, apply_prosthetic_to_limb, set_limb_dismembered
-from gui.widgets import int_spin, float_spin
+from gui.widgets import int_spin, float_spin, NoWheelComboBox
 from gui.paperdoll import PaperdollWidget
 
 INSPECTOR_LIMB_KEYS = {
@@ -214,7 +214,7 @@ class LimbsTab(QWidget):
 
         p_row1 = QHBoxLayout()
         p_row1.addWidget(QLabel("Preset:"))
-        self.combo_prosthetic = QComboBox()
+        self.combo_prosthetic = NoWheelComboBox()
         self.combo_prosthetic.addItems([
             "None / Natural Limb",
             "steelprosthesis (Steel Prosthesis)",
@@ -626,6 +626,9 @@ class LimbsTab(QWidget):
             "shrapnel": 0,
             "dismembered": False,
         })
+        for t_key in ("boneHealTimer", "dislocationTimer"):
+            if t_key in limb:
+                limb[t_key] = 0.0
         self._update_table_row(row)
         self._on_selection_changed()
 
