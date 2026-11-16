@@ -419,6 +419,12 @@ def test_encumbrance_reduction_and_modded_liquid_capacity():
     assert lstate["capacity"] == 10000.0
     assert lstate["total_amount"] == 8300.0
 
+    # Editing liquids preserves inferred 10000 ml capacity and updates condition proportionally
+    from core.item_meta import set_liquid_stack
+    set_liquid_stack(mod_item, mod_comp, [{"liquidId": "saline", "amount": 5000.0}])
+    assert round(mod_item["condition"], 4) == 0.5
+    assert get_liquid_state(mod_item, mod_comp)["capacity"] == 10000.0
+
 
 
 

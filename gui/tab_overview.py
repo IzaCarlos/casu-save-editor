@@ -8,12 +8,12 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QPushButton,
     QScrollArea,
-    QComboBox,
+    QMessageBox,
 )
 from core.constants import safe_int, safe_float, safe_bool
 from core.modifier import unmark_cheated, full_heal_everything, clear_toxins_and_rads
 from core.item_meta import PAINKILLERS_COMP_KEY
-from gui.widgets import int_spin, float_spin
+from gui.widgets import int_spin, float_spin, NoWheelComboBox, enable_smooth_scrolling
 
 
 def _setup_two_col_grid(grid: QGridLayout) -> None:
@@ -27,11 +27,26 @@ class OverviewTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.data = None
+        self._dirty = False
         self._init_ui()
+        self._connect_dirty_signals()
+
+    def _mark_dirty(self):
+        self._dirty = True
+
+    def _connect_dirty_signals(self):
+        from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox
+        for w in self.findChildren(QAbstractSpinBox):
+            w.valueChanged.connect(self._mark_dirty)
+        for w in self.findChildren(QCheckBox):
+            w.stateChanged.connect(self._mark_dirty)
+        for w in self.findChildren(QComboBox):
+            w.currentIndexChanged.connect(self._mark_dirty)
 
     def _init_ui(self):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        enable_smooth_scrolling(scroll)
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.setContentsMargins(12, 12, 12, 12)
@@ -94,17 +109,9 @@ class OverviewTab(QWidget):
         self.spin_runtime = float_spin(0.0, 100000000.0, decimals=1)
         meta_grid.addWidget(self.spin_runtime, 2, 3)
 
-        meta_grid.addWidget(QLabel("Loot Rarity Multiplier:"), 3, 0)
-        self.spin_loot_rarity = float_spin(0.0, 100.0, decimals=2, step=0.1)
-        meta_grid.addWidget(self.spin_loot_rarity, 3, 1)
-
-        meta_grid.addWidget(QLabel("Trap Rarity Multiplier:"), 3, 2)
-        self.spin_trap_rarity = float_spin(0.0, 100.0, decimals=2, step=0.1)
-        meta_grid.addWidget(self.spin_trap_rarity, 3, 3)
-
-        meta_grid.addWidget(QLabel("Calories Consumed:"), 4, 0)
+        meta_grid.addWidget(QLabel("Calories Consumed:"), 3, 0)
         self.spin_calories = int_spin(0, 100000000)
-        meta_grid.addWidget(self.spin_calories, 4, 1)
+        meta_grid.addWidget(self.spin_calories, 3, 1)
 
         layout.addWidget(meta_box)
 
@@ -117,7 +124,7 @@ class OverviewTab(QWidget):
         char_grid.addWidget(self.spin_cid, 0, 1)
 
         char_grid.addWidget(QLabel("Species (character):"), 0, 2)
-        self.combo_char_type = QComboBox()
+        self.combo_char_type = NoWheelComboBox()
         self.combo_char_type.addItems(["0: Experiment", "1: Milky", "2: Dune"])
         char_grid.addWidget(self.combo_char_type, 0, 3)
 
@@ -186,7 +193,7 @@ class OverviewTab(QWidget):
         self.spin_braingrow = self._add_stat(cond_grid, "Brain Grow Sickness:", 5, 2, 0.0, 100.0)
         self.spin_wetness = self._add_stat(cond_grid, "Wetness:", 6, 0, 0.0, 100.0)
         self.spin_snow = self._add_stat(cond_grid, "Snow Amount:", 6, 2, 0.0, 100.0)
-        self.spin_dirtyness = self._add_stat(cond_grid, "Dirtyness:", 7, 0, 0.0, 100.0)
+        self.spin_dirtyness = self._add_stat(cond_grid, "Dirtiness:", 7, 0, 0.0, 100.0)
 
         layout.addWidget(cond_box)
 
@@ -242,8 +249,20 @@ class OverviewTab(QWidget):
         return spin
 
     def load_data(self, data: dict):
+        from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox
         self.data = data
         body = data.get("body") or {}
+        inputs = self.findChildren(QAbstractSpinBox) + self.findChildren(QCheckBox) + self.findChildren(QComboBox)
+        for w in inputs:
+            w.blockSignals(True)
+        try:
+            self._populate_fields(data, body)
+        finally:
+            for w in inputs:
+                w.blockSignals(False)
+        self._dirty = False
+
+    def _populate_fields(self, data: dict, body: dict):
 
         self.chk_cheated.setChecked(safe_bool(data.get("cheatedSave"), False))
         self.chk_merc.setChecked(safe_bool(data.get("isMercRun"), False))
@@ -251,8 +270,6 @@ class OverviewTab(QWidget):
         self.spin_loops.setValue(safe_int(data.get("endlessLoops"), 0, 0, 9999))
         self.spin_traveled.setValue(safe_int(data.get("totalTraveled"), 0, 0, 100000000))
         self.spin_runtime.setValue(safe_float(data.get("runTime"), 0.0, 0.0, 100000000.0))
-        self.spin_loot_rarity.setValue(safe_float(data.get("lootRarity"), 1.0, 0.0, 100.0))
-        self.spin_trap_rarity.setValue(safe_float(data.get("trapRarity"), 1.0, 0.0, 100.0))
         self.spin_calories.setValue(safe_int(data.get("caloriesConsumed"), 0, 0, 100000000))
 
         self.spin_cid.setValue(safe_int(data.get("cId"), 0, 0, 999999999))
@@ -315,8 +332,8 @@ class OverviewTab(QWidget):
         self.spin_res.setValue(safe_int(skills.get("RES"), 10, 1, 999))
         self.spin_int.setValue(safe_int(skills.get("INT"), 10, 1, 999))
 
-    def apply_data(self):
-        if not self.data:
+    def apply_data(self, force: bool = False):
+        if not self.data or (not force and not self._dirty):
             return
         data = self.data
         data["cheatedSave"] = self.chk_cheated.isChecked()
@@ -325,8 +342,6 @@ class OverviewTab(QWidget):
         data["endlessLoops"] = self.spin_loops.value()
         data["totalTraveled"] = self.spin_traveled.value()
         data["runTime"] = self.spin_runtime.value()
-        data["lootRarity"] = self.spin_loot_rarity.value()
-        data["trapRarity"] = self.spin_trap_rarity.value()
         data["caloriesConsumed"] = self.spin_calories.value()
 
         data["cId"] = self.spin_cid.value()

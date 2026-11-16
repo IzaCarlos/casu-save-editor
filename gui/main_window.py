@@ -1,4 +1,5 @@
 import os
+import json
 from PyQt6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -12,7 +13,6 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QStatusBar,
     QFrame,
-    QComboBox,
     QStackedWidget,
     QGraphicsOpacityEffect,
 )
@@ -28,6 +28,7 @@ from gui.tab_items import ItemsTab
 from gui.tab_limbs import LimbsTab
 from gui.tab_run import RunTab
 from gui.tab_raw_json import RawJsonTab
+from gui.widgets import NoWheelComboBox
 
 
 DARK_STYLE = """
@@ -127,6 +128,11 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
     border-color: #6366f1;
     background-color: #202436;
+}
+QSpinBox[invalidInput="true"], QDoubleSpinBox[invalidInput="true"],
+QSpinBox[invalidInput="true"]:focus, QDoubleSpinBox[invalidInput="true"]:focus {
+    border: 1px solid #ef4444;
+    background-color: #3b1822;
 }
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
     width: 0px;
@@ -257,6 +263,7 @@ class MainWindow(QMainWindow):
 
         self.current_path = None
         self.data = None
+        self._saved_snapshot = ""
         self.last_tab_idx = 0
         self._saves_cache = []
 
@@ -275,7 +282,7 @@ class MainWindow(QMainWindow):
         header.setSpacing(8)
 
         header.addWidget(QLabel("Save Slot:"))
-        self.combo_save_slot = QComboBox()
+        self.combo_save_slot = NoWheelComboBox()
         self.combo_save_slot.setMinimumWidth(230)
         self.combo_save_slot.currentIndexChanged.connect(self._on_save_slot_selected)
         header.addWidget(self.combo_save_slot)
@@ -549,10 +556,43 @@ class MainWindow(QMainWindow):
             }
         """)
 
-    def load_file(self, path: str):
+    def _has_unsaved_changes(self) -> bool:
+        if not self.data or not self._saved_snapshot:
+            return False
+        self._sync_current_tab_data()
+        return json.dumps(self.data, sort_keys=True) != self._saved_snapshot
+
+    def _confirm_discard_or_save(self, action_label: str) -> bool:
+        if not self.isVisible() or not self._has_unsaved_changes():
+            return True
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle("Unsaved Changes")
+        msg.setText(f"You have unsaved changes. Save before {action_label}?")
+        btn_save = msg.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        btn_discard = msg.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        btn_cancel = msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        msg.exec()
+        clicked = msg.clickedButton()
+        if clicked == btn_cancel:
+            return False
+        if clicked == btn_save:
+            self._on_save()
+        return True
+
+    def closeEvent(self, event):
+        if self._confirm_discard_or_save("closing"):
+            event.accept()
+        else:
+            event.ignore()
+
+    def load_file(self, path: str, skip_confirm: bool = False):
+        if not skip_confirm and not self._confirm_discard_or_save("loading another save"):
+            return
         try:
             self.data = load_sv(path)
             self.current_path = path
+            self._saved_snapshot = json.dumps(self.data, sort_keys=True)
 
             self.tab_overview.load_data(self.data)
             self.tab_items.load_data(self.data)
@@ -561,6 +601,7 @@ class MainWindow(QMainWindow):
             self.tab_raw_json.load_data(self.data)
 
             self.content_stack.setCurrentIndex(1)
+            self._animate_fade(self.content_stack)
 
             self.btn_save.setEnabled(True)
             self.btn_save_as.setEnabled(True)
@@ -625,8 +666,8 @@ class MainWindow(QMainWindow):
         effect = QGraphicsOpacityEffect(widget)
         widget.setGraphicsEffect(effect)
         anim = QPropertyAnimation(effect, b"opacity", widget)
-        anim.setDuration(140)
-        anim.setStartValue(0.35)
+        anim.setDuration(130)
+        anim.setStartValue(0.65)
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.finished.connect(lambda: widget.setGraphicsEffect(None))
@@ -686,6 +727,7 @@ class MainWindow(QMainWindow):
 
         try:
             save_sv(self.data, self.current_path, backup=True)
+            self._saved_snapshot = json.dumps(self.data, sort_keys=True)
             self.btn_restore.setEnabled(True)
 
             self.status.showMessage(f"Saved '{self.current_path}' (backup updated).", 3000)
@@ -707,6 +749,7 @@ class MainWindow(QMainWindow):
             try:
                 save_sv(self.data, path, backup=False)
                 self.current_path = path
+                self._saved_snapshot = json.dumps(self.data, sort_keys=True)
                 self.btn_save.setEnabled(True)
                 self.btn_restore.setEnabled(has_backup(path))
                 self.status.showMessage(f"Saved as '{path}'.", 3000)
@@ -717,12 +760,22 @@ class MainWindow(QMainWindow):
     def _on_quick_heal(self):
         if not self.data:
             return
+        if self.isVisible():
+            ans = QMessageBox.question(
+                self,
+                "Quick Heal",
+                "Restore full health, blood, vitals, and heal all 15 limbs?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
         full_heal_everything(self.data)
         self.tab_overview.load_data(self.data)
         self.tab_limbs.load_data(self.data)
         if self.tabs.currentIndex() == 4:
             self.tab_raw_json.load_data(self.data)
         self.status.showMessage("Full heal applied to all vitals and limbs.", 3000)
+        self._animate_save_banner()
 
     def _on_restore_bak(self):
         if not self.current_path or not has_backup(self.current_path):
@@ -737,7 +790,7 @@ class MainWindow(QMainWindow):
         )
         if confirm == QMessageBox.StandardButton.Yes:
             if restore_backup(self.current_path):
-                self.load_file(self.current_path)
+                self.load_file(self.current_path, skip_confirm=True)
                 self.status.showMessage("Backup restored successfully.")
             else:
                 QMessageBox.critical(self, "Error", "Failed to restore backup.")

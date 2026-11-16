@@ -69,6 +69,9 @@ from core.modifier import repair_all_items, add_item, remove_item, normalize_ite
 from gui.widgets import (
     NoWheelComboBox,
     NoTrapTableWidget,
+    NoOverscrollTableWidget,
+    enable_smooth_scrolling,
+    confirm_dialog,
     int_spin,
     float_spin,
     get_item_icon,
@@ -230,14 +233,11 @@ class ItemsTab(QWidget):
             "Idx", "Item ID", "Location / Container", "Condition / Liquids / Battery",
             "Weight", "Slot", "Wear Slot", "Label", "Fav"
         ])
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(8, QHeaderView.ResizeMode.ResizeToContents)
+        hdr = self.table.horizontalHeader()
+        for col_i in (0, 1, 4, 5, 6, 7, 8):
+            hdr.setSectionResizeMode(col_i, QHeaderView.ResizeMode.Interactive)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(1, 185)
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -247,6 +247,7 @@ class ItemsTab(QWidget):
         self.table.customContextMenuRequested.connect(self._on_table_context_menu)
         self._item_sorter = attach_three_state_sorting(self.table, default_col=0)
         self.table.setItemDelegateForColumn(3, LiquidStackDelegate(self.table))
+        enable_smooth_scrolling(self.table)
         splitter.addWidget(self.table)
 
         bottom_widget = QWidget()
@@ -257,6 +258,7 @@ class ItemsTab(QWidget):
         self.inspect_scroll = QScrollArea()
         self.inspect_scroll.setWidgetResizable(True)
         self.inspect_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        enable_smooth_scrolling(self.inspect_scroll, contain_overscroll=False)
 
         self.inspect_box = QGroupBox("Selected Item Inspector")
         inspect_layout = QVBoxLayout(self.inspect_box)
@@ -808,6 +810,7 @@ class ItemsTab(QWidget):
             return
 
         self._is_updating = True
+        self.table.blockSignals(True)
         self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
         items = self.data.get("items") or []
@@ -932,7 +935,10 @@ class ItemsTab(QWidget):
         self._update_encumbrance_badge(eff_weight, raw_weight, has_estimated, len(items), visible_count)
 
         self._item_sorter.apply()
+        for col_i in (0, 4, 5, 6, 8):
+            self.table.resizeColumnToContents(col_i)
         self.table.setUpdatesEnabled(True)
+        self.table.blockSignals(False)
         self._is_updating = False
 
     def _selected_item_index(self) -> int:
@@ -2052,6 +2058,9 @@ class ItemsTab(QWidget):
                 for idx in sorted([row] + children_indices, reverse=True):
                     remove_item(self.data, idx)
         else:
+            if self.isVisible():
+                if not confirm_dialog(self, "Delete Item", f"Delete '{item_id}' from inventory?"):
+                    return
             remove_item(self.data, row)
 
         self._update_container_filter_options()
@@ -2129,6 +2138,13 @@ class ItemsTab(QWidget):
     def _on_repair_all(self):
         if not self.data:
             return
+        if self.isVisible():
+            if not confirm_dialog(
+                self,
+                "Repair, Recharge & Refill All",
+                "Set condition to 100%, recharge all batteries, and refill all liquids & ammo across your inventory?",
+            ):
+                return
         repair_all_items(self.data)
         self.populate_table()
         self._on_table_selection_changed()

@@ -15,13 +15,14 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QInputDialog,
     QScrollArea,
+    QMessageBox,
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
 
 from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool, parse_dynamic_value
 from core.modifier import heal_limbs, set_limb_prosthetic, apply_prosthetic_to_limb, set_limb_dismembered
-from gui.widgets import int_spin, float_spin, NoWheelComboBox
+from gui.widgets import int_spin, float_spin, NoWheelComboBox, NoOverscrollTableWidget, enable_smooth_scrolling, confirm_dialog
 from gui.paperdoll import PaperdollWidget
 
 INSPECTOR_LIMB_KEYS = {
@@ -109,12 +110,14 @@ class LimbsTab(QWidget):
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
+        enable_smooth_scrolling(self.table)
         left_pane_layout.addWidget(self.table, 1)
 
         splitter.addWidget(left_pane)
 
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
+        enable_smooth_scrolling(right_scroll)
         right_container = QWidget()
         right_layout = QVBoxLayout(right_container)
         right_layout.setContentsMargins(8, 0, 8, 8)
@@ -245,13 +248,14 @@ class LimbsTab(QWidget):
         custom_layout = QVBoxLayout(custom_box)
         custom_layout.setSpacing(8)
 
-        self.table_custom = QTableWidget()
+        self.table_custom = NoOverscrollTableWidget(contain_when_empty=True)
         self.table_custom.setMinimumHeight(200)
         self.table_custom.setColumnCount(2)
         self.table_custom.setHorizontalHeaderLabels(["Field Name", "Value"])
         self.table_custom.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table_custom.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table_custom.cellChanged.connect(self._on_custom_cell_changed)
+        enable_smooth_scrolling(self.table_custom, contain_overscroll=True)
         custom_layout.addWidget(self.table_custom)
 
         custom_btn_row = QHBoxLayout()
@@ -668,6 +672,13 @@ class LimbsTab(QWidget):
     def _on_fix_all(self):
         if not self.data:
             return
+        if self.isVisible():
+            if not confirm_dialog(
+                self,
+                "Heal All Limbs",
+                "Restore full skin/muscle health and clear fractures, dislocations, bleeding, and amputations on all 15 limbs?",
+            ):
+                return
         heal_limbs(self.data)
         self.populate_table()
 
@@ -684,6 +695,9 @@ class LimbsTab(QWidget):
     def _on_remove_all_prosthetics(self):
         if not self.data:
             return
+        if self.isVisible():
+            if not confirm_dialog(self, "Remove All Prosthetics", "Remove attached prosthetics from every limb?"):
+                return
         for limb in self.data.get("limbs") or []:
             set_limb_prosthetic(limb, "")
         self.populate_table()

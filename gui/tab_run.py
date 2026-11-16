@@ -8,17 +8,25 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QHeaderView,
     QLineEdit,
-    QComboBox,
+    QLabel,
     QSplitter,
     QInputDialog,
+    QMessageBox,
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
 
-from core.constants import safe_int, safe_bool, parse_dynamic_value
+from core.constants import safe_int, safe_float, safe_bool, parse_dynamic_value
 from core.recipe_db import RECIPES
 from core.liquid_colors import LIQUID_COLORS
-from gui.widgets import get_item_icon, get_liquid_icon, attach_three_state_sorting
+from gui.widgets import (
+    get_item_icon,
+    get_liquid_icon,
+    attach_three_state_sorting,
+    float_spin,
+    NoWheelComboBox,
+    enable_smooth_scrolling,
+)
 
 
 class RunTab(QWidget):
@@ -41,7 +49,7 @@ class RunTab(QWidget):
         rec_layout.setSpacing(8)
 
         rec_bar = QHBoxLayout()
-        self.combo_rec_cat = QComboBox()
+        self.combo_rec_cat = NoWheelComboBox()
         self.combo_rec_cat.addItems(["All Categories", "Materials", "Tools", "Medicine", "Utilities", "Food", "Modded"])
         self.combo_rec_cat.currentIndexChanged.connect(self._filter_recipes)
         rec_bar.addWidget(self.combo_rec_cat)
@@ -84,6 +92,7 @@ class RunTab(QWidget):
         self.table_recipes.verticalHeader().setVisible(False)
         self.table_recipes.cellChanged.connect(self._on_recipe_cell_changed)
         self._recipe_sorter = attach_three_state_sorting(self.table_recipes, default_col=0)
+        enable_smooth_scrolling(self.table_recipes)
         rec_layout.addWidget(self.table_recipes)
 
         splitter.addWidget(rec_box)
@@ -91,6 +100,18 @@ class RunTab(QWidget):
         set_box = QGroupBox("Run Settings")
         set_layout = QVBoxLayout(set_box)
         set_layout.setSpacing(8)
+
+        mult_bar = QHBoxLayout()
+        mult_bar.addWidget(QLabel("Loot Rarity Mult:"))
+        self.spin_loot_rarity = float_spin(0.0, 100.0, decimals=2, step=0.1)
+        self.spin_loot_rarity.valueChanged.connect(self._on_mult_changed)
+        mult_bar.addWidget(self.spin_loot_rarity, 1)
+
+        mult_bar.addWidget(QLabel("Trap Rarity Mult:"))
+        self.spin_trap_rarity = float_spin(0.0, 100.0, decimals=2, step=0.1)
+        self.spin_trap_rarity.valueChanged.connect(self._on_mult_changed)
+        mult_bar.addWidget(self.spin_trap_rarity, 1)
+        set_layout.addLayout(mult_bar)
 
         set_bar = QHBoxLayout()
         self.btn_add_setting = QPushButton("Add Setting")
@@ -113,16 +134,29 @@ class RunTab(QWidget):
         self._setting_sorter = attach_three_state_sorting(
             self.table_settings, default_col=0, on_reset=self._populate_settings
         )
+        enable_smooth_scrolling(self.table_settings)
         set_layout.addWidget(self.table_settings)
 
         splitter.addWidget(set_box)
         splitter.setSizes([700, 440])
         layout.addWidget(splitter)
 
-    def load_data(self, data: dict, force: bool = False):
-        if not force and data is self._last_data_ref and self.table_recipes.rowCount() > 0:
+    def _on_mult_changed(self):
+        if self._is_updating or not self.data:
             return
+        self.data["lootRarity"] = self.spin_loot_rarity.value()
+        self.data["trapRarity"] = self.spin_trap_rarity.value()
+
+    def load_data(self, data: dict, force: bool = False):
         self.data = data
+        self._is_updating = True
+        self.spin_loot_rarity.setValue(safe_float(data.get("lootRarity"), 1.0, 0.0, 100.0))
+        self.spin_trap_rarity.setValue(safe_float(data.get("trapRarity"), 1.0, 0.0, 100.0))
+        self._is_updating = False
+
+        if not force and data is self._last_data_ref and self.table_recipes.rowCount() > 0:
+            self._populate_settings()
+            return
         self._last_data_ref = data
         self._populate_recipes()
         self._populate_settings()
@@ -142,6 +176,7 @@ class RunTab(QWidget):
 
     def _populate_recipes(self):
         self._is_updating = True
+        self.table_recipes.blockSignals(True)
         self.table_recipes.setUpdatesEnabled(False)
         try:
             saved = self._get_saved_recipes()
@@ -200,6 +235,7 @@ class RunTab(QWidget):
         finally:
             self._recipe_sorter.apply()
             self.table_recipes.setUpdatesEnabled(True)
+            self.table_recipes.blockSignals(False)
             self._is_updating = False
         self._filter_recipes()
 
@@ -251,6 +287,16 @@ class RunTab(QWidget):
     def _set_all_recipes(self, unlocked: bool):
         if not self.data:
             return
+        if self.isVisible():
+            action = "Unlock All" if unlocked else "Lock All"
+            ans = QMessageBox.question(
+                self,
+                f"{action} Recipes",
+                f"Are you sure you want to set every recipe to {'Unlocked' if unlocked else 'Locked'}?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
         saved = self._ensure_recipe_len(max(0, self.table_recipes.rowCount() - 1))
         for entry in saved:
             if isinstance(entry, dict):
@@ -259,6 +305,7 @@ class RunTab(QWidget):
 
     def _populate_settings(self):
         self._is_updating = True
+        self.table_settings.blockSignals(True)
         self.table_settings.setUpdatesEnabled(False)
         try:
             settings = (self.data.get("runSettings") or []) if self.data else []
@@ -278,6 +325,7 @@ class RunTab(QWidget):
             if self._setting_sorter.sort_col >= 0:
                 self._setting_sorter.apply()
             self.table_settings.setUpdatesEnabled(True)
+            self.table_settings.blockSignals(False)
             self._is_updating = False
 
     def _on_setting_cell_changed(self, row: int, col: int):
@@ -322,5 +370,15 @@ class RunTab(QWidget):
         s_idx = k_item.data(Qt.ItemDataRole.UserRole) if k_item else row
         settings = self.data.get("runSettings") or []
         if isinstance(s_idx, int) and 0 <= s_idx < len(settings):
+            key_name = settings[s_idx].get("Item1", "")
+            if self.isVisible():
+                ans = QMessageBox.question(
+                    self,
+                    "Delete Run Setting",
+                    f"Delete setting '{key_name}'?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                )
+                if ans != QMessageBox.StandardButton.Yes:
+                    return
             settings.pop(s_idx)
             self._populate_settings()

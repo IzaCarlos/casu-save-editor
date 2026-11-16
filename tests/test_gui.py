@@ -641,6 +641,73 @@ def test_gui_vanilla_controls_placeholders_empty_droplet_and_plushies(qapp):
     assert win.tab_limbs.table_custom.item(0, 1).text() == "-555.25"
 
 
+def test_gui_spinbox_red_validation_run_rarity_overscroll_and_raw_lint(qapp):
+    from PyQt6.QtGui import QWheelEvent, QValidator
+    from PyQt6.QtCore import QPoint, QPointF
+    from gui.widgets import float_spin, int_spin
+
+    # 1. Spinbox validation: allows intermediate over-max typing, highlights red, clamps on fixup, reverts non-numeric
+    sp = float_spin(0.0, 200.0, decimals=1)
+    sp.setValue(50.0)
+    state_over, _, _ = sp.validate("300", 3)
+    assert state_over == QValidator.State.Intermediate
+    assert sp.property("invalidInput") is True
+    assert sp.fixup("300") == sp.textFromValue(200.0)
+
+    state_bad, _, _ = sp.validate("abc", 3)
+    assert state_bad == QValidator.State.Intermediate
+    assert sp.property("invalidInput") is True
+    assert sp.fixup("abc") == sp.textFromValue(50.0)
+
+    # 2. Loot / Trap rarity moved from Overview to Run-Specific + Dirtiness typo fixed
+    win = MainWindow()
+    assert not hasattr(win.tab_overview, "spin_loot_rarity")
+    assert not hasattr(win.tab_overview, "spin_trap_rarity")
+    data = {
+        "lootRarity": 2.5,
+        "trapRarity": 0.75,
+        "body": {"dirtyness": 42.0},
+        "limbs": [{} for _ in range(15)],
+        "items": [],
+        "itemComponents": [],
+    }
+    win.tab_run.load_data(data, force=True)
+    assert win.tab_run.spin_loot_rarity.value() == 2.5
+    assert win.tab_run.spin_trap_rarity.value() == 0.75
+    win.tab_run.spin_loot_rarity.setValue(3.0)
+    assert data["lootRarity"] == 3.0
+
+    # 3. Limbs custom fields table absorbs wheel overscroll so parent scroll area stays put
+    ev = QWheelEvent(
+        QPointF(10, 10), QPointF(10, 10), QPoint(0, -120), QPoint(0, -120),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False
+    )
+    qapp.sendEvent(win.tab_limbs.table_custom, ev)
+    assert ev.isAccepted() is True
+
+    # 4. Raw JSON tab static linting highlights errors & disables Apply until fixed
+    win.tab_raw_json.editor.setPlainText('{"bad": ')
+    issues = win.tab_raw_json.run_lint()
+    assert len(issues) == 1
+    assert issues[0]["level"] == "error"
+    assert win.tab_raw_json.btn_apply.isEnabled() is False
+    assert win.tab_raw_json.apply_text_to_data() is False
+
+    # 5. Inventory table uses ScrollPerPixel and NoWheelComboBox popup animation runs safely
+    from PyQt6.QtWidgets import QAbstractItemView
+    from gui.widgets import NoWheelComboBox
+    assert win.tab_items.table.verticalScrollMode() == QAbstractItemView.ScrollMode.ScrollPerPixel
+    cb = NoWheelComboBox()
+    cb.addItems(["water", "saline"])
+    cb.show()
+    cb.showPopup()
+    qapp.processEvents()
+    cb.hidePopup()
+    cb.close()
+
+
+
+
 
 
 

@@ -17,6 +17,8 @@ CONTAINER_IDS = {
 CUSTOM_CONTAINER_IDS = set()
 CUSTOM_NON_CONTAINER_IDS = set()
 DYNAMIC_CONTAINER_IDS = set()
+_MOD_LIQUID_CAPS: dict[str, float] = {}
+_INFERRED_ITEM_CAPS: dict[int, float] = {}
 
 BATTERY_ITEM_IDS = {
     "aed", "autopump", "autozoomgoggles", "epda", "flashlight", "geigercounter",
@@ -535,8 +537,19 @@ def get_liquid_state(item: dict, comp_dict: dict | None) -> dict:
     total_amt = sum(s["amount"] for s in stack)
     if not has_known_cap:
         cond = safe_float(item.get("condition"), 0.0, 0.0, 1.0)
-        if total_amt > 0.0 and cond > 0.001:
-            capacity = round(total_amt / cond, 1)
+        if total_amt > 0.0 and 0.001 < cond < 0.999:
+            inferred = round(total_amt / cond, 1)
+            capacity = max(inferred, total_amt)
+            _INFERRED_ITEM_CAPS[id(item)] = capacity
+            if item_id:
+                _MOD_LIQUID_CAPS[item_id] = max(_MOD_LIQUID_CAPS.get(item_id, 0.0), capacity)
+        elif id(item) in _INFERRED_ITEM_CAPS:
+            capacity = max(_INFERRED_ITEM_CAPS[id(item)], total_amt)
+        elif item_id and item_id in _MOD_LIQUID_CAPS:
+            capacity = max(_MOD_LIQUID_CAPS[item_id], total_amt)
+        elif total_amt > 0.0 and cond >= 0.999:
+            capacity = total_amt
+            _INFERRED_ITEM_CAPS[id(item)] = capacity
         else:
             capacity = total_amt
 
@@ -551,6 +564,10 @@ def get_liquid_state(item: dict, comp_dict: dict | None) -> dict:
 
 
 def set_liquid_stack(item: dict, comp_dict: dict, stack: list[dict]) -> None:
+    item_id = str(item.get("id") or "")
+    meta = get_item_meta(item_id)
+    prev_cap = float(meta["capacity"]) if "capacity" in meta else get_liquid_state(item, comp_dict)["capacity"]
+
     if WATER_COMP_KEY not in comp_dict:
         comp_dict[WATER_COMP_KEY] = {}
 
@@ -563,7 +580,12 @@ def set_liquid_stack(item: dict, comp_dict: dict, stack: list[dict]) -> None:
 
     comp_dict[WATER_COMP_KEY]["stack"] = clean_stack
     total = sum(s["amount"] for s in clean_stack)
-    item["condition"] = 1.0 if total > 0.0 else 0.0
+    if prev_cap > 0.0:
+        cap = max(prev_cap, total)
+        _INFERRED_ITEM_CAPS[id(item)] = cap
+        item["condition"] = max(0.0, min(1.0, total / cap))
+    else:
+        item["condition"] = 1.0 if total > 0.0 else 0.0
 
 
 def refill_liquid(item: dict, comp_dict: dict) -> None:
@@ -571,9 +593,16 @@ def refill_liquid(item: dict, comp_dict: dict) -> None:
     meta = get_item_meta(item_id)
     def_contents = meta.get("defaultContents", [])
     if not def_contents:
-        def_liq = meta.get("defaultLiquid", "water")
-        cap = float(meta.get("capacity", 100.0))
-        def_contents = [{"liquidId": def_liq, "amount": cap}]
+        lstate = get_liquid_state(item, comp_dict)
+        cap = float(meta["capacity"]) if "capacity" in meta else (lstate["capacity"] or 100.0)
+        if "capacity" not in meta and lstate["stack"]:
+            stack = [dict(s) for s in lstate["stack"]]
+            rem = max(0.0, cap - sum(s["amount"] for s in stack))
+            stack[0]["amount"] += rem
+            def_contents = stack
+        else:
+            def_liq = meta.get("defaultLiquid", "water")
+            def_contents = [{"liquidId": def_liq, "amount": cap}]
     set_liquid_stack(item, comp_dict, def_contents)
 
 

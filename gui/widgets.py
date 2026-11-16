@@ -6,12 +6,16 @@ from PyQt6.QtWidgets import (
     QSpinBox,
     QDoubleSpinBox,
     QAbstractSpinBox,
+    QAbstractScrollArea,
+    QAbstractItemView,
     QComboBox,
     QCompleter,
     QTableWidget,
+    QToolTip,
+    QMessageBox,
 )
-from PyQt6.QtCore import Qt, QObject
-from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QImage
+from PyQt6.QtCore import Qt, QObject, QPoint, QEvent, QTimer, QElapsedTimer
+from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QImage, QCursor, QValidator
 
 from core.constants import INT32_MAX
 from core.liquid_colors import LIQUID_COLORS
@@ -30,25 +34,215 @@ _LIQUID_ICON_CACHE: dict[str, QIcon] = {}
 _PIXMAP_CACHE: dict[str, QPixmap] = {}
 
 
+def _animate_popup_in(popup) -> None:
+    """Subtle fade + downward settle when opening a combobox dropdown."""
+    if popup is None or not popup.isVisible():
+        return
+    end_pos = popup.pos()
+    start_pos = QPoint(end_pos.x(), end_pos.y() - 6)
+    popup.setWindowOpacity(0.0)
+    popup.move(start_pos)
+    clock = QElapsedTimer()
+    clock.start()
+    duration_ms = 115
+    timer = QTimer(popup)
+    timer.setInterval(12)
+
+    def tick():
+        if not popup.isVisible():
+            timer.stop()
+            return
+        t = min(1.0, clock.elapsed() / duration_ms)
+        eased = 1.0 - (1.0 - t) ** 3
+        popup.setWindowOpacity(0.15 + 0.85 * eased)
+        cur_y = round(start_pos.y() + (end_pos.y() - start_pos.y()) * eased)
+        popup.move(end_pos.x(), cur_y)
+        if t >= 1.0:
+            popup.setWindowOpacity(1.0)
+            popup.move(end_pos)
+            timer.stop()
+
+    timer.timeout.connect(tick)
+    timer.start()
+
+
+def confirm_dialog(parent, title: str, text: str, icon=QMessageBox.Icon.Question) -> bool:
+    """Styled QMessageBox confirmation with a subtle fade-in."""
+    msg = QMessageBox(parent)
+    msg.setIcon(icon)
+    msg.setWindowTitle(title)
+    msg.setText(text)
+    msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+    msg.setWindowOpacity(0.25)
+    clock = QElapsedTimer()
+    clock.start()
+    timer = QTimer(msg)
+    timer.setInterval(12)
+
+    def fade_in():
+        t = min(1.0, clock.elapsed() / 110.0)
+        msg.setWindowOpacity(0.25 + 0.75 * (1.0 - (1.0 - t) ** 3))
+        if t >= 1.0:
+            msg.setWindowOpacity(1.0)
+            timer.stop()
+
+    timer.timeout.connect(fade_in)
+    timer.start()
+    return msg.exec() == QMessageBox.StandardButton.Yes
+
+
 class NoWheelComboBox(QComboBox):
+    def showPopup(self):
+        super().showPopup()
+        popup = self.view().window()
+        if popup is not None and popup is not self.window():
+            _animate_popup_in(popup)
+
     def wheelEvent(self, event):
         event.ignore()
 
 
-class NoTrapTableWidget(QTableWidget):
-    """Passes wheel events to parent scroll area when this table doesn't scroll vertically."""
+class NoOverscrollTableWidget(QTableWidget):
+    """Prevents wheel overscroll from leaking into parent scroll areas."""
+
+    def __init__(self, parent=None, contain_when_empty: bool = False):
+        super().__init__(parent)
+        self._contain_when_empty = contain_when_empty
 
     def wheelEvent(self, event):
-        if self.verticalScrollBar().maximum() <= 0:
+        bar = self.verticalScrollBar()
+        if not self._contain_when_empty and bar.maximum() <= 0:
             event.ignore()
-        else:
-            super().wheelEvent(event)
+            return
+        super().wheelEvent(event)
+        event.accept()
+
+
+NoTrapTableWidget = NoOverscrollTableWidget
+
+
+class SmoothScroller(QObject):
+    """Interpolates vertical wheel scrolling with OutCubic easing in pixel units."""
+
+    def __init__(self, area: QAbstractScrollArea, contain_overscroll: bool = True):
+        super().__init__(area)
+        self._area = area
+        if isinstance(area, QAbstractItemView):
+            area.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self._contain = contain_overscroll
+        self._start = float(area.verticalScrollBar().value())
+        self._target = self._start
+        self._clock = QElapsedTimer()
+        self._duration_ms = 165.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(12)
+        self._timer.timeout.connect(self._step)
+        area.verticalScrollBar().sliderPressed.connect(self._timer.stop)
+        area.viewport().installEventFilter(self)
+
+    def _step(self):
+        bar = self._area.verticalScrollBar()
+        t = min(1.0, self._clock.elapsed() / self._duration_ms)
+        eased = 1.0 - (1.0 - t) ** 3
+        val = round(self._start + (self._target - self._start) * eased)
+        bar.setValue(val)
+        if t >= 1.0:
+            bar.setValue(round(self._target))
+            self._timer.stop()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Wheel and obj is self._area.viewport():
+            delta_y = event.angleDelta().y()
+            if delta_y == 0:
+                return False
+            bar = self._area.verticalScrollBar()
+            if bar.maximum() <= 0:
+                if self._contain:
+                    event.accept()
+                    return True
+                return False
+
+            # Pixel scrollbars move ~75px per wheel notch; row-based ones move ~3 rows
+            if bar.singleStep() <= 4 and bar.pageStep() <= 40:
+                step = max(3.0, float(bar.singleStep()) * 3.0)
+            else:
+                step = max(54.0, min(96.0, float(bar.singleStep() or 25) * 3.0))
+
+            self._start = float(bar.value())
+            base_target = self._target if self._timer.isActive() else self._start
+            self._target = max(
+                float(bar.minimum()),
+                min(float(bar.maximum()), base_target - (delta_y / 120.0) * step),
+            )
+            self._clock.restart()
+            if not self._timer.isActive():
+                self._timer.start()
+            event.accept()
+            return True
+        return False
+
+
+def enable_smooth_scrolling(area: QAbstractScrollArea, contain_overscroll: bool = True) -> SmoothScroller:
+    return SmoothScroller(area, contain_overscroll=contain_overscroll)
+
+
+def _set_invalid_state(widget: QAbstractSpinBox, invalid: bool, message: str = "") -> None:
+    if bool(widget.property("invalidInput")) != invalid:
+        widget.setProperty("invalidInput", invalid)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+    if invalid and message:
+        QToolTip.showText(QCursor.pos() + QPoint(12, 16), message, widget)
+    elif not invalid:
+        QToolTip.hideText()
 
 
 class NoWheelSpinBox(QSpinBox):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self._last_valid = 0
+        self.valueChanged.connect(self._record_valid)
+
+    def _record_valid(self, val: int):
+        self._last_valid = val
+        _set_invalid_state(self, False)
+
+    def setValue(self, val: int):
+        clamped = max(self.minimum(), min(self.maximum(), int(val)))
+        self._last_valid = clamped
+        _set_invalid_state(self, False)
+        super().setValue(clamped)
+
+    def validate(self, text: str, pos: int):
+        s = text.strip()
+        if s in ("", "-"):
+            _set_invalid_state(self, False)
+            return QValidator.State.Intermediate, text, pos
+        try:
+            val = int(s)
+        except ValueError:
+            _set_invalid_state(self, True, f"Invalid entry: will revert to {self._last_valid}")
+            return QValidator.State.Intermediate, text, pos
+        if val < self.minimum() or val > self.maximum():
+            clamped = max(self.minimum(), min(self.maximum(), val))
+            _set_invalid_state(self, True, f"Invalid entry: will clamp to: {clamped}")
+            return QValidator.State.Intermediate, text, pos
+        _set_invalid_state(self, False)
+        return QValidator.State.Acceptable, text, pos
+
+    def fixup(self, text: str) -> str:
+        s = text.strip()
+        try:
+            val = max(self.minimum(), min(self.maximum(), int(s)))
+        except ValueError:
+            val = max(self.minimum(), min(self.maximum(), self._last_valid))
+        _set_invalid_state(self, False)
+        return self.textFromValue(val)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        _set_invalid_state(self, False)
 
     def wheelEvent(self, event):
         event.ignore()
@@ -58,6 +252,48 @@ class NoWheelDoubleSpinBox(QDoubleSpinBox):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self._last_valid = 0.0
+        self.valueChanged.connect(self._record_valid)
+
+    def _record_valid(self, val: float):
+        self._last_valid = val
+        _set_invalid_state(self, False)
+
+    def setValue(self, val: float):
+        clamped = max(self.minimum(), min(self.maximum(), float(val)))
+        self._last_valid = clamped
+        _set_invalid_state(self, False)
+        super().setValue(clamped)
+
+    def validate(self, text: str, pos: int):
+        s = text.strip()
+        if s in ("", "-", ".", "-."):
+            _set_invalid_state(self, False)
+            return QValidator.State.Intermediate, text, pos
+        try:
+            val = float(s)
+        except ValueError:
+            _set_invalid_state(self, True, f"Invalid entry: will revert to {self.textFromValue(self._last_valid)}")
+            return QValidator.State.Intermediate, text, pos
+        if val < self.minimum() or val > self.maximum():
+            clamped = max(self.minimum(), min(self.maximum(), val))
+            _set_invalid_state(self, True, f"Invalid entry: will clamp to: {self.textFromValue(clamped)}")
+            return QValidator.State.Intermediate, text, pos
+        _set_invalid_state(self, False)
+        return QValidator.State.Acceptable, text, pos
+
+    def fixup(self, text: str) -> str:
+        s = text.strip()
+        try:
+            val = max(self.minimum(), min(self.maximum(), float(s)))
+        except ValueError:
+            val = max(self.minimum(), min(self.maximum(), self._last_valid))
+        _set_invalid_state(self, False)
+        return self.textFromValue(val)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        _set_invalid_state(self, False)
 
     def wheelEvent(self, event):
         event.ignore()
