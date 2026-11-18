@@ -14,240 +14,69 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QFrame,
     QStackedWidget,
-    QGraphicsOpacityEffect,
 )
-from PyQt6.QtCore import Qt, QTimer, QPropertyAnimation, QVariantAnimation, QEasingCurve
-from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut, QColor
+from PyQt6.QtCore import Qt, QTimer, QVariantAnimation, QEasingCurve, QElapsedTimer
+from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter
 
 from core.constants import VERSION, safe_int
 from core.save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
 from core.modifier import full_heal_everything
-from core.config import list_saves, get_save_directory, set_save_directory
+from core.config import list_saves, get_save_directory, set_save_directory, get_preferences
 from gui.tab_overview import OverviewTab
 from gui.tab_items import ItemsTab
 from gui.tab_limbs import LimbsTab
 from gui.tab_run import RunTab
 from gui.tab_raw_json import RawJsonTab
-from gui.widgets import NoWheelComboBox
+from gui.themes import get_theme_style, get_theme_colors
+from gui.settings_dialog import SettingsDialog
+from gui.widgets import NoWheelComboBox, apply_input_mode_to_widget, confirm_dialog
 
 
-DARK_STYLE = """
-QMainWindow, QDialog {
-    background-color: #11131a;
-    color: #e2e8f0;
-}
-QWidget {
-    color: #e2e8f0;
-    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-    font-size: 13px;
-}
-QLabel, QCheckBox, QFrame {
-    background: transparent;
-}
-QScrollArea, QStackedWidget {
-    background: transparent;
-    border: none;
-}
-QScrollArea > QWidget > QWidget {
-    background-color: #141620;
-}
-QGroupBox {
-    border: 1px solid #262938;
-    border-radius: 8px;
-    margin-top: 12px;
-    padding: 14px 12px 10px 12px;
-    font-weight: 600;
-    color: #93c5fd;
-    background-color: #181b26;
-}
-QGroupBox::title {
-    subcontrol-origin: margin;
-    subcontrol-position: top left;
-    left: 12px;
-    top: 2px;
-    padding: 0 6px;
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #141620, stop:0.52 #141620, stop:0.53 #181b26, stop:1 #181b26);
-    color: #93c5fd;
-}
-QGroupBox QGroupBox::title {
-    background-color: #181b26;
-}
-QPushButton {
-    background-color: #232637;
-    color: #f8fafc;
-    border: 1px solid #353950;
-    border-radius: 6px;
-    padding: 6px 14px;
-    font-weight: 500;
-}
-QPushButton:hover {
-    background-color: #2f334a;
-    border-color: #6366f1;
-}
-QPushButton:pressed {
-    background-color: #1b1d2b;
-}
-QPushButton:disabled {
-    background-color: #181a24;
-    color: #64748b;
-    border-color: #242736;
-}
-QPushButton#saveBtn {
-    background-color: #059669;
-    border-color: #10b981;
-    color: #ffffff;
-    font-weight: 600;
-}
-QPushButton#saveBtn:hover {
-    background-color: #10b981;
-}
-QPushButton#healBtn {
-    background-color: #0d9488;
-    border-color: #14b8a6;
-    color: #ffffff;
-    font-weight: 600;
-}
-QPushButton#healBtn:hover {
-    background-color: #14b8a6;
-}
-QPushButton#saveBtn:disabled, QPushButton#healBtn:disabled {
-    background-color: #181a24;
-    color: #64748b;
-    border-color: #242736;
-}
-QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
-    background-color: #1c1f2e;
-    color: #f8fafc;
-    border: 1px solid #32364d;
-    border-radius: 6px;
-    padding: 4px 8px;
-    min-height: 22px;
-    selection-background-color: #4f46e5;
-    selection-color: #ffffff;
-}
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
-    border-color: #6366f1;
-    background-color: #202436;
-}
-QSpinBox[invalidInput="true"], QDoubleSpinBox[invalidInput="true"],
-QSpinBox[invalidInput="true"]:focus, QDoubleSpinBox[invalidInput="true"]:focus {
-    border: 1px solid #ef4444;
-    background-color: #3b1822;
-}
-QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
-    width: 0px;
-    height: 0px;
-    border: none;
-    background: transparent;
-}
-QCheckBox {
-    spacing: 8px;
-    color: #e2e8f0;
-}
-QCheckBox::indicator {
-    width: 16px;
-    height: 16px;
-    border: 1px solid #3b3f58;
-    border-radius: 4px;
-    background-color: #1c1f2e;
-}
-QCheckBox::indicator:hover {
-    border-color: #6366f1;
-}
-QCheckBox::indicator:checked {
-    background-color: #4f46e5;
-    border-color: #818cf8;
-}
-QComboBox::drop-down {
-    border: none;
-    width: 22px;
-}
-QComboBox QAbstractItemView {
-    background-color: #1c1f2e;
-    selection-background-color: #31354d;
-    selection-color: #f8fafc;
-    color: #f8fafc;
-    border: 1px solid #32364d;
-    outline: none;
-}
-QTableWidget {
-    background-color: #151722;
-    alternate-background-color: #191c28;
-    gridline-color: #262938;
-    border: 1px solid #282c3e;
-    border-radius: 6px;
-    selection-background-color: #373d5c;
-    selection-color: #ffffff;
-}
-QHeaderView::section {
-    background-color: #1c1f2e;
-    color: #94a3b8;
-    padding: 6px 8px;
-    border: none;
-    border-bottom: 1px solid #282c3e;
-    font-weight: 600;
-}
-QPlainTextEdit {
-    background-color: #0e1017;
-    color: #f8fafc;
-    border: 1px solid #262938;
-    border-radius: 6px;
-    font-family: 'Consolas', 'Cascadia Code', monospace;
-}
-QTabWidget::pane {
-    border: 1px solid #262938;
-    border-top-left-radius: 0px;
-    border-top-right-radius: 8px;
-    border-bottom-left-radius: 8px;
-    border-bottom-right-radius: 8px;
-    background-color: #141620;
-    top: -1px;
-}
-QToolTip {
-    background-color: #1c1f2e;
-    color: #f8fafc;
-    border: 1px solid #3b3f58;
-    border-radius: 5px;
-    padding: 5px 8px;
-}
-QTabBar::tab {
-    background-color: #191c28;
-    color: #94a3b8;
-    padding: 8px 18px;
-    border-top-left-radius: 6px;
-    border-top-right-radius: 6px;
-    margin-right: 4px;
-    font-weight: 500;
-}
-QTabBar::tab:hover {
-    color: #f8fafc;
-    background-color: #232637;
-}
-QTabBar::tab:selected {
-    background-color: #282c40;
-    color: #ffffff;
-    font-weight: 600;
-    border-bottom: 2px solid #818cf8;
-}
-QStatusBar {
-    background-color: #0d0f14;
-    color: #64748b;
-    border-top: 1px solid #1c1f2e;
-}
-QScrollBar:vertical {
-    background: #13151f;
-    width: 10px;
-    border-radius: 5px;
-}
-QScrollBar::handle:vertical {
-    background: #2c3044;
-    border-radius: 5px;
-    min-height: 20px;
-}
-QScrollBar::handle:vertical:hover {
-    background: #434866;
-}
-"""
+class _TabVeilOverlay(QWidget):
+    """Lightweight theme-matched veil fade over tab pages (avoids QGraphicsOpacityEffect jitter)."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self._alpha = 0
+        self._color = QColor("#141620")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self._clock = QElapsedTimer()
+        self._timer = QTimer(self)
+        self._timer.setInterval(12)
+        self._timer.timeout.connect(self._tick)
+        self.hide()
+
+    def start(self, hex_color: str):
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        self._color = QColor(hex_color)
+        self.setGeometry(parent.rect())
+        self.raise_()
+        self._alpha = 145
+        self._clock.start()
+        self.show()
+        self.update()
+        self._timer.start()
+
+    def _tick(self):
+        t = min(1.0, self._clock.elapsed() / 135.0)
+        eased = 1.0 - (1.0 - t) ** 3
+        self._alpha = max(0, round(145 * (1.0 - eased)))
+        self.update()
+        if t >= 1.0:
+            self._timer.stop()
+            self.hide()
+
+    def paintEvent(self, event):
+        if self._alpha <= 0:
+            return
+        p = QPainter(self)
+        c = QColor(self._color)
+        c.setAlpha(self._alpha)
+        p.fillRect(self.rect(), c)
+        p.end()
 
 
 class MainWindow(QMainWindow):
@@ -258,7 +87,8 @@ class MainWindow(QMainWindow):
             app.setStyle("Fusion")
         self.setWindowTitle(f"Casualties Unknown - Save Editor v{VERSION}")
         self.resize(1200, 800)
-        self.setStyleSheet(DARK_STYLE)
+        self._prefs = get_preferences()
+        self.setStyleSheet(get_theme_style(self._prefs.get("theme", "dark")))
         self.setAcceptDrops(True)
 
         self.current_path = None
@@ -268,7 +98,9 @@ class MainWindow(QMainWindow):
         self._saves_cache = []
 
         self._init_ui()
+        self._tab_veil = _TabVeilOverlay(self.tabs.findChild(QStackedWidget) or self.tabs)
         self._init_shortcuts()
+        self.apply_preferences(self._prefs)
         self._refresh_save_slot_list()
 
     def _init_ui(self):
@@ -330,6 +162,11 @@ class MainWindow(QMainWindow):
         self.btn_restore.clicked.connect(self._on_restore_bak)
         header.addWidget(self.btn_restore)
 
+        self.btn_settings = QPushButton("Settings...")
+        self.btn_settings.setToolTip("Configure theme, slider/spinbox inputs, and editor preferences (Ctrl+,)")
+        self.btn_settings.clicked.connect(self._on_open_settings)
+        header.addWidget(self.btn_settings)
+
         main_layout.addLayout(header)
 
         self.drop_frame = QFrame()
@@ -381,35 +218,24 @@ class MainWindow(QMainWindow):
 
     def _build_empty_state(self) -> QWidget:
         wrapper = QFrame()
-        wrapper.setStyleSheet("""
-            QFrame#emptyCard {
-                background-color: #141620;
-                border: 1px solid #262938;
-                border-radius: 8px;
-            }
-            QFrame#skeletonBar {
-                background-color: #1c1f2e;
-                border-radius: 4px;
-            }
-        """)
         wrapper.setObjectName("emptyCard")
         outer = QVBoxLayout(wrapper)
         outer.setContentsMargins(40, 40, 40, 40)
         outer.setSpacing(18)
         outer.addStretch(1)
 
-        title = QLabel("No Save File Loaded")
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("font-size: 18px; font-weight: 600; color: #f8fafc;")
-        outer.addWidget(title)
+        self.lbl_empty_title = QLabel("No Save File Loaded")
+        self.lbl_empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_empty_title.setStyleSheet("font-size: 18px; font-weight: 600;")
+        outer.addWidget(self.lbl_empty_title)
 
-        sub = QLabel(
+        self.lbl_empty_sub = QLabel(
             "Select a detected save slot from the top bar, browse for a .sv file, or drop a save file anywhere in this window."
         )
-        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub.setWordWrap(True)
-        sub.setStyleSheet("color: #94a3b8; font-size: 13px;")
-        outer.addWidget(sub)
+        self.lbl_empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_empty_sub.setWordWrap(True)
+        self.lbl_empty_sub.setStyleSheet("color: #94a3b8; font-size: 13px;")
+        outer.addWidget(self.lbl_empty_sub)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
@@ -454,6 +280,27 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+O"), self, self._on_open_file)
         QShortcut(QKeySequence("Ctrl+Shift+S"), self, self._on_save_as)
         QShortcut(QKeySequence("Ctrl+H"), self, self._on_quick_heal)
+        QShortcut(QKeySequence("Ctrl+,"), self, self._on_open_settings)
+
+    def apply_preferences(self, prefs: dict | None = None):
+        self._prefs = prefs or get_preferences()
+        theme = self._prefs.get("theme", "dark")
+        self.setStyleSheet(get_theme_style(theme))
+        colors = get_theme_colors(theme)
+        self._restore_drop_banner()
+        if hasattr(self, "lbl_empty_title"):
+            self.lbl_empty_title.setStyleSheet(f"font-size: 18px; font-weight: 600; color: {colors['heading']};")
+        if hasattr(self, "lbl_empty_sub"):
+            self.lbl_empty_sub.setStyleSheet(f"color: {colors['muted']}; font-size: 13px;")
+        if hasattr(self, "lbl_drop"):
+            self.lbl_drop.setStyleSheet(f"color: {colors['muted']}; font-weight: 500;")
+        if hasattr(self, "lbl_file_meta") and self.data:
+            self.lbl_file_meta.setStyleSheet(f"color: {colors['accent']}; font-weight: 600;")
+        apply_input_mode_to_widget(self, self._prefs.get("input_mode", "spinbox"))
+
+    def _on_open_settings(self):
+        dlg = SettingsDialog(self, on_applied=self.apply_preferences)
+        dlg.exec()
 
     def _refresh_save_slot_list(self):
         self._saves_cache = list_saves()
@@ -547,13 +394,14 @@ class MainWindow(QMainWindow):
                 event.acceptProposedAction()
 
     def _restore_drop_banner(self):
-        self.drop_frame.setStyleSheet("""
-            QFrame#dropBanner {
-                background-color: #181b26;
-                border: 1px solid #262938;
+        colors = get_theme_colors(self._prefs.get("theme", "dark"))
+        self.drop_frame.setStyleSheet(f"""
+            QFrame#dropBanner {{
+                background-color: {colors['banner_bg']};
+                border: 1px solid {colors['banner_bd']};
                 border-radius: 6px;
                 padding: 4px 10px;
-            }
+            }}
         """)
 
     def _has_unsaved_changes(self) -> bool:
@@ -660,30 +508,28 @@ class MainWindow(QMainWindow):
         self.last_tab_idx = new_idx
         self._animate_fade(self.tabs.currentWidget())
 
-    def _animate_fade(self, widget: QWidget | None):
+    def _animate_fade(self, widget: QWidget | None, direction: int = 0):
         if widget is None or not widget.isVisible():
             return
-        effect = QGraphicsOpacityEffect(widget)
-        widget.setGraphicsEffect(effect)
-        anim = QPropertyAnimation(effect, b"opacity", widget)
-        anim.setDuration(130)
-        anim.setStartValue(0.65)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.finished.connect(lambda: widget.setGraphicsEffect(None))
-        self._active_fade_anim = anim
-        anim.start()
+        if not self._prefs.get("tab_animations", True):
+            return
+        colors = get_theme_colors(self._prefs.get("theme", "dark"))
+        if widget is self.content_stack:
+            return
+        if hasattr(self, "_tab_veil") and self._tab_veil is not None:
+            self._tab_veil.start(colors["canvas"])
 
     def _animate_save_banner(self):
+        colors = get_theme_colors(self._prefs.get("theme", "dark"))
         anim = QVariantAnimation(self.drop_frame)
         anim.setDuration(900)
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         c_start_bg = QColor("#064e3b")
-        c_end_bg = QColor("#181b26")
+        c_end_bg = QColor(colors["banner_bg"])
         c_start_bd = QColor("#10b981")
-        c_end_bd = QColor("#262938")
+        c_end_bd = QColor(colors["banner_bd"])
 
         def on_val(t: float):
             r = round(c_start_bg.red() + (c_end_bg.red() - c_start_bg.red()) * t)
@@ -761,13 +607,11 @@ class MainWindow(QMainWindow):
         if not self.data:
             return
         if self.isVisible():
-            ans = QMessageBox.question(
+            if not confirm_dialog(
                 self,
                 "Quick Heal",
                 "Restore full health, blood, vitals, and heal all 15 limbs?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            )
-            if ans != QMessageBox.StandardButton.Yes:
+            ):
                 return
         full_heal_everything(self.data)
         self.tab_overview.load_data(self.data)

@@ -1,0 +1,116 @@
+import os
+from PyQt6.QtWidgets import (
+    QDialog,
+    QVBoxLayout,
+    QHBoxLayout,
+    QGridLayout,
+    QGroupBox,
+    QLabel,
+    QCheckBox,
+    QPushButton,
+    QFileDialog,
+)
+from core.config import get_save_directory, set_save_directory, get_preferences, save_preferences
+from gui.widgets import NoWheelComboBox
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, parent=None, on_applied=None):
+        super().__init__(parent)
+        self._on_applied = on_applied
+        self.setWindowTitle("Editor Preferences")
+        self.setMinimumWidth(460)
+        self._prefs = get_preferences()
+        self._init_ui()
+        self._load_values()
+
+    def _init_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+
+        ui_box = QGroupBox("Appearance & Controls")
+        grid = QGridLayout(ui_box)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(1, 1)
+
+        grid.addWidget(QLabel("Theme:"), 0, 0)
+        self.combo_theme = NoWheelComboBox()
+        self.combo_theme.addItem("Dark", "dark")
+        self.combo_theme.addItem("Light", "light")
+        grid.addWidget(self.combo_theme, 0, 1)
+
+        grid.addWidget(QLabel("Numeric Inputs:"), 1, 0)
+        self.combo_input_mode = NoWheelComboBox()
+        self.combo_input_mode.addItem("Number Boxes Only", "spinbox")
+        self.combo_input_mode.addItem("Sliders + Readout", "slider")
+        self.combo_input_mode.addItem("Sliders + Number Boxes", "both")
+        grid.addWidget(self.combo_input_mode, 1, 1)
+
+        self.chk_tab_anims = QCheckBox("Enable smooth tab transitions")
+        grid.addWidget(self.chk_tab_anims, 2, 0, 1, 2)
+
+        self.chk_confirm_actions = QCheckBox("Confirm bulk heal / destructive actions")
+        grid.addWidget(self.chk_confirm_actions, 3, 0, 1, 2)
+
+        layout.addWidget(ui_box)
+
+        paths_box = QGroupBox("Save Directory")
+        p_layout = QHBoxLayout(paths_box)
+        p_layout.setSpacing(8)
+        self.lbl_save_dir = QLabel(get_save_directory())
+        self.lbl_save_dir.setWordWrap(True)
+        p_layout.addWidget(self.lbl_save_dir, 1)
+        self.btn_browse_dir = QPushButton("Browse...")
+        self.btn_browse_dir.clicked.connect(self._on_browse_dir)
+        p_layout.addWidget(self.btn_browse_dir)
+        layout.addWidget(paths_box)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        self.btn_apply = QPushButton("Apply")
+        self.btn_apply.clicked.connect(self._on_apply)
+        btn_row.addWidget(self.btn_apply)
+
+        self.btn_ok = QPushButton("OK")
+        self.btn_ok.setObjectName("saveBtn")
+        self.btn_ok.clicked.connect(self._on_ok)
+        btn_row.addWidget(self.btn_ok)
+
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(self.btn_cancel)
+        layout.addLayout(btn_row)
+
+    def _load_values(self):
+        t_idx = max(0, self.combo_theme.findData(self._prefs.get("theme", "dark")))
+        self.combo_theme.setCurrentIndex(t_idx)
+        m_idx = max(0, self.combo_input_mode.findData(self._prefs.get("input_mode", "spinbox")))
+        self.combo_input_mode.setCurrentIndex(m_idx)
+        self.chk_tab_anims.setChecked(bool(self._prefs.get("tab_animations", True)))
+        self.chk_confirm_actions.setChecked(bool(self._prefs.get("confirm_actions", True)))
+
+    def _on_browse_dir(self):
+        chosen = QFileDialog.getExistingDirectory(self, "Choose Save Folder", self.lbl_save_dir.text())
+        if chosen and os.path.isdir(chosen):
+            set_save_directory(chosen)
+            self.lbl_save_dir.setText(chosen)
+            if self.parent() and hasattr(self.parent(), "_refresh_save_slot_list"):
+                self.parent()._refresh_save_slot_list()
+
+    def collect_preferences(self) -> dict:
+        return {
+            "theme": self.combo_theme.currentData() or "dark",
+            "input_mode": self.combo_input_mode.currentData() or "spinbox",
+            "tab_animations": self.chk_tab_anims.isChecked(),
+            "confirm_actions": self.chk_confirm_actions.isChecked(),
+        }
+
+    def _on_apply(self):
+        prefs = save_preferences(self.collect_preferences())
+        if self._on_applied:
+            self._on_applied(prefs)
+
+    def _on_ok(self):
+        self._on_apply()
+        self.accept()

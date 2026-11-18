@@ -1,9 +1,10 @@
+import random
 from PyQt6.QtWidgets import QWidget, QToolTip
-from PyQt6.QtCore import Qt, QRect, pyqtSignal
+from PyQt6.QtCore import Qt, QRect, QTimer, pyqtSignal
 from PyQt6.QtGui import QPainter, QPixmap, QColor, QImage, QTransform
 
-from core.constants import LIMB_NAMES, safe_float, safe_bool
-from gui.widgets import get_paperdoll_pixmap
+from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool
+from gui.widgets import get_paperdoll_pixmap, get_wound_pixmap
 
 # Exact SampleScene.unity WoundView coordinates divided by 3.0 (native pixel space, Y flipped down)
 # Origin (0, 0) is Unity UI center; virtual canvas is x in [-118, +118], y in [-106, +98] (236x204)
@@ -45,22 +46,105 @@ def _tint_pixmap(pm: QPixmap, color: QColor) -> QPixmap:
     return QPixmap.fromImage(img)
 
 
+def _tint_pixmap_multiply(pm: QPixmap, color: QColor) -> QPixmap:
+    """Tints white fills via Multiply while preserving dark/black outlines and alpha."""
+    if pm.isNull():
+        return pm
+    img = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    p = QPainter(img)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+    p.fillRect(img.rect(), QColor(color.red(), color.green(), color.blue(), 255))
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    p.drawPixmap(0, 0, pm)
+    p.end()
+    return QPixmap.fromImage(img)
+
+
+_BLEED_STOPS = (
+    (0.05, (255, 255, 255)),
+    (0.10, (255, 255, 0)),
+    (0.20, (188, 133, 0)),
+    (0.45, (137, 26, 0)),
+    (1.00, (53, 7, 0)),
+)
+
+
+def _bleed_gradient_color(bleed: float) -> QColor:
+    """Matches SampleScene.unity WoundView.bleedGradient (t = bleed * 0.01)."""
+    t = max(0.0, min(1.0, bleed * 0.01))
+    if t <= _BLEED_STOPS[0][0]:
+        r, g, b = _BLEED_STOPS[0][1]
+        return QColor(r, g, b, 255)
+    for idx in range(1, len(_BLEED_STOPS)):
+        t1, c1 = _BLEED_STOPS[idx]
+        if t <= t1:
+            t0, c0 = _BLEED_STOPS[idx - 1]
+            u = (t - t0) / (t1 - t0)
+            r = round(c0[0] + (c1[0] - c0[0]) * u)
+            g = round(c0[1] + (c1[1] - c0[1]) * u)
+            b = round(c0[2] + (c1[2] - c0[2]) * u)
+            return QColor(r, g, b, 255)
+    r, g, b = _BLEED_STOPS[-1][1]
+    return QColor(r, g, b, 255)
+
+
 class PaperdollWidget(QWidget):
     limb_selected = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.limbs: list[dict] = []
+        self.limb_components: list[dict] = []
         self.species: int = 0
         self.selected_limb: int = 0
         self.hovered_limb: int = -1
         self._hit_rects: dict[int, QRect] = {}
+        self._phase: float = 0.0
+        self._flash: list[float] = [0.0] * 15
+        self._lerp: list[float] = [0.0] * 15
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(33)
+        self._anim_timer.timeout.connect(self._tick_anim)
         self.setMinimumSize(200, 185)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
-    def set_data(self, limbs: list[dict], species: int = 0, selected_limb: int = 0):
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
+
+    def hideEvent(self, event):
+        self._anim_timer.stop()
+        super().hideEvent(event)
+
+    def _tick_anim(self):
+        if not self.isVisible() or not self.limbs:
+            return
+        self._phase += 0.033
+        focus_idx = self.hovered_limb if self.hovered_limb >= 0 else self.selected_limb
+        needs_repaint = False
+        for i in range(min(15, len(self.limbs))):
+            limb = self.limbs[i]
+            if self._flash[i] > 0.01:
+                self._flash[i] = max(0.0, self._flash[i] - 0.12)
+                needs_repaint = True
+            target = 1.0 if i == focus_idx else 0.0
+            if abs(self._lerp[i] - target) > 0.02:
+                self._lerp[i] += (target - self._lerp[i]) * 0.25
+                needs_repaint = True
+            elif self._lerp[i] != target:
+                self._lerp[i] = target
+                needs_repaint = True
+            if not safe_bool(limb.get("dismembered")):
+                if safe_float(limb.get("muscleHealth"), 100.0) < 10.0 or safe_float(limb.get("pain"), 0.0) > 1.0:
+                    needs_repaint = True
+        if needs_repaint:
+            self.update()
+
+    def set_data(self, limbs: list[dict], species: int = 0, selected_limb: int = 0, limb_components: list[dict] | None = None):
         self.limbs = limbs or []
+        self.limb_components = limb_components or []
         self.species = species if species in _SPECIES_HEADS else 0
         self.selected_limb = selected_limb
         self.update()
@@ -68,6 +152,8 @@ class PaperdollWidget(QWidget):
     def set_selected_limb(self, limb_idx: int):
         if self.selected_limb != limb_idx:
             self.selected_limb = limb_idx
+            if 0 <= limb_idx < len(self._flash):
+                self._flash[limb_idx] = 1.0
             self.update()
 
     def _limb_colors(self, limb: dict, idx: int) -> tuple[QColor, QColor]:
@@ -80,43 +166,110 @@ class PaperdollWidget(QWidget):
         inf = safe_float(limb.get("infectionAmount"), 0.0, 0.0, 100.0)
         pros_info = limb.get("prostheticInfo") or {}
         has_pros = safe_bool(pros_info.get("hasProsthetic"))
+        flash = self._flash[idx] if idx < len(self._flash) else 0.0
 
         if is_dism:
             fill = QColor(18, 20, 28, 70)
             outline = QColor(248, 113, 113, 150) if idx == self.selected_limb else QColor(100, 116, 139, 95)
             return fill, outline
 
-        # Match in-game WoundView.cs coloring:
-        # Middle fill: dark/black when healthy -> red as muscleHealth drops -> purple with infectionAmount
-        # Prosthetics use metallic gray/baseColor at ~50% alpha
+        # Match in-game WoundView.cs coloring + muscle < 10 PingPong flash (no purple infection tint)
         if has_pros:
-            fill = QColor(135, 145, 160, 150)
+            pr = safe_float(pros_info.get("r"), 0.0, 0.0, 1.0)
+            pg = safe_float(pros_info.get("g"), 0.0, 0.0, 1.0)
+            pb = safe_float(pros_info.get("b"), 0.0, 0.0, 1.0)
+            if pr > 0.01 or pg > 0.01 or pb > 0.01:
+                fill = QColor(round(pr * 255), round(pg * 255), round(pb * 255), 220)
+            else:
+                fill = QColor(135, 145, 160, 180)
+        elif muscle < 10.0:
+            ping = abs((self._phase * 4.0) % 2.0 - 1.0)
+            fill = QColor(int(255 * ping), 0, 0, 235)
         else:
             m_dmg = 1.0 - (muscle / 100.0)
-            inf_t = min(1.0, inf / 100.0)
-            r = int(14 + 215 * max(m_dmg, inf_t * 0.55))
-            g = int(16 * (1.0 - m_dmg * 0.6))
-            b = int(22 + 190 * inf_t)
-            fill = QColor(min(255, r), max(0, g), min(255, b), 235)
+            r = int(14 + 235 * m_dmg)
+            fill = QColor(min(255, r), 12, 16, 235)
 
-        # Outline: white when healthy, turns red as skinHealth (or muscleHealth for prosthetics) drops
         health_for_outline = muscle if has_pros else skin
         o_ratio = health_for_outline / 100.0
-        if idx == self.selected_limb:
-            outline = QColor(255, 255, 255, 255)
-        elif idx == self.hovered_limb:
-            outline = QColor(165, 180, 252, 255)
-        elif bleed > 0.5 and o_ratio > 0.6:
-            outline = QColor(248, 113, 113, 255)
-        elif (is_brk or is_disl) and o_ratio > 0.6:
-            outline = QColor(251, 146, 60, 255)
+        flash_amt = (flash * 0.6) if idx != self.hovered_limb else max(flash * 0.6, 0.32)
+        base_g = round(255 * o_ratio)
+        if flash_amt > 0.02:
+            r_out = max(0, min(255, round(255 - 150 * flash_amt)))
+            g_out = max(0, min(255, round(base_g - 110 * flash_amt)))
+            b_out = max(0, min(255, round(base_g + 90 * flash_amt)))
+            outline = QColor(r_out, g_out, b_out, 250)
         else:
-            outline = QColor(245, int(40 + 205 * o_ratio), int(40 + 205 * o_ratio), 245)
+            outline = QColor(255, base_g, base_g, 245)
 
         return fill, outline
 
+    def _tourniquet_tint(self, idx: int) -> QColor | None:
+        """Returns tourniquet overlay tint if TourniquetScript or blockedBleeding applies to this limb."""
+        if not (0 <= idx < len(self.limbs)) or safe_bool(self.limbs[idx].get("dismembered")):
+            return None
+        comp = self.limb_components[idx] if idx < len(self.limb_components) and isinstance(self.limb_components[idx], dict) else {}
+        for k, v in comp.items():
+            if "TourniquetScript" in str(k):
+                t_app = safe_float((v or {}).get("timeApplied"), 0.0, 0.0) if isinstance(v, dict) else 0.0
+                fade = max(0.0, min(1.0, 1.0 - t_app / 540.0))
+                return QColor(255, round(255 * fade), round(255 * fade), 255)
+        if safe_bool(self.limbs[idx].get("blockedBleeding")):
+            return QColor(255, 255, 255, 255)
+        return None
+
+    def _collect_wound_icons(self, limb: dict) -> list[tuple[str, QColor]]:
+        """Matches WoundView.cs vanilla limb icon sprites & tints (no modded icons)."""
+        if safe_bool(limb.get("dismembered")):
+            return []
+        icons: list[tuple[str, QColor]] = []
+        pros_info = limb.get("prostheticInfo") or {}
+        has_pros = safe_bool(pros_info.get("hasProsthetic"))
+
+        bleed = safe_float(limb.get("bleedAmount"), 0.0, 0.0)
+        if bleed > 1.0:
+            bandaged = safe_float(limb.get("bandageSlowAmount"), 0.0) > 0.5
+            if bleed > 20.0:
+                base = "strongbleedbandaged.png" if bandaged else "strongbleed.png"
+            elif bleed > 8.0:
+                base = "bleedingbandaged.png" if bandaged else "bleeding.png"
+            elif bleed > 3.75:
+                base = "midbleedingbandaged.png" if bandaged else "midbleeding.png"
+            else:
+                base = "smallbleedingbandaged.png" if bandaged else "smallbleeding.png"
+            bt_col = _bleed_gradient_color(bleed)
+            icons.append((base, bt_col))
+
+        inf = safe_float(limb.get("infectionAmount"), 0.0, 0.0)
+        infected = safe_bool(limb.get("infected"))
+        if inf >= 25.0 or infected:
+            it = min(1.0, inf / 100.0)
+            icol = QColor(int(255 - 92 * it), int(255 * (1.0 - it)), int(255 - 73 * it), 255)
+            icons.append(("infectionup.png" if infected else "infection.png", icol))
+
+        if safe_bool(limb.get("broken")):
+            ht = max(0.0, min(1.0, safe_float(limb.get("boneHealTimer"), 100.0) * 0.01))
+            c = int(255 * (1.0 - ht))
+            icons.append(("materialloss.png" if has_pros else "brokenbone.png", QColor(255, c, c, 255)))
+
+        if safe_bool(limb.get("dislocated")):
+            ht = max(0.0, min(1.0, safe_float(limb.get("dislocationTimer"), 100.0) * 0.01))
+            c = int(255 * (1.0 - ht))
+            icons.append(("bentlimb.png" if has_pros else "dislocatedbone_0.png", QColor(255, c, c, 255)))
+
+        disinf_t = safe_float(limb.get("disinfectionTime"), 0.0)
+        if disinf_t > 0.0:
+            v = min(255, int((0.1 + disinf_t / 220.0) * 255))
+            icons.append(("disinfected.png", QColor(v, v, v, 255)))
+
+        if safe_int(limb.get("shrapnel"), 0) > 0:
+            icons.append(("shrapnel.png", QColor(173, 106, 54, 255)))
+
+        return icons
+
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#141722"))
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
 
         w, h = self.width(), self.height()
@@ -125,6 +278,7 @@ class PaperdollWidget(QWidget):
         cy_origin = h * 0.5 + 16.0 * scale
 
         self._hit_rects.clear()
+        centers: dict[int, tuple[float, float]] = {}
 
         for idx, vx, vy, mid_name, out_name, mirror in _LIMB_LAYOUT:
             if idx == 0:
@@ -145,7 +299,6 @@ class PaperdollWidget(QWidget):
             limb = self.limbs[idx] if idx < len(self.limbs) else {}
             fill_col, out_col = self._limb_colors(limb, idx)
 
-            # All WoundView sprites share PixelsToUnits=33.333332 (1.0x native pixel ratio)
             part_scale = scale
             if idx == 0 and self.species == 2:
                 vy_draw = vy - 3.5
@@ -154,15 +307,22 @@ class PaperdollWidget(QWidget):
             else:
                 vy_draw = vy
 
+            jx, jy = 0.0, 0.0
+            pain = safe_float(limb.get("pain"), 0.0, 0.0)
+            if pain > 1.0 and not safe_bool(limb.get("dismembered")) and self.isVisible():
+                mag = min(2.2, pain * 0.02) * scale
+                jx = random.uniform(-mag, mag)
+                jy = random.uniform(-mag, mag)
+
             base_pm = pm_out if not pm_out.isNull() else pm_mid
             out_w = max(1, round(base_pm.width() * part_scale))
             out_h = max(1, round(base_pm.height() * part_scale))
-            cx = cx_origin + vx * scale
-            cy = cy_origin + vy_draw * scale
+            cx = cx_origin + vx * scale + jx
+            cy = cy_origin + vy_draw * scale + jy
+            centers[idx] = (cx, cy)
             rect = QRect(round(cx - out_w * 0.5), round(cy - out_h * 0.5), out_w, out_h)
             self._hit_rects[idx] = rect
 
-            # Draw Outline first, then Middle centered at its own native ratio
             if not pm_out.isNull():
                 painter.drawPixmap(rect, _tint_pixmap(pm_out, out_col))
             if not pm_mid.isNull():
@@ -170,6 +330,38 @@ class PaperdollWidget(QWidget):
                 mid_h = max(1, round(pm_mid.height() * part_scale))
                 mid_rect = QRect(round(cx - mid_w * 0.5), round(cy - mid_h * 0.5), mid_w, mid_h)
                 painter.drawPixmap(mid_rect, _tint_pixmap(pm_mid, fill_col))
+
+            tq_tint = self._tourniquet_tint(idx)
+            if tq_tint is not None:
+                pm_tq = get_wound_pixmap("tourniqueticon.png")
+                if not pm_tq.isNull():
+                    tq_w = max(12, round(pm_tq.width() * part_scale * 0.65))
+                    tq_h = max(12, round(pm_tq.height() * part_scale * 0.65))
+                    tq_rect = QRect(round(cx - tq_w * 0.5), round(cy - tq_h * 0.5), tq_w, tq_h)
+                    painter.drawPixmap(tq_rect, _tint_pixmap_multiply(pm_tq, tq_tint))
+
+        # Overlay vanilla WoundView status icons above all limbs (Unity +Y up -> Qt -Y, bottom-left to top-right)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        for idx, (cx, cy) in centers.items():
+            if idx >= len(self.limbs):
+                continue
+            status_icons = self._collect_wound_icons(self.limbs[idx])
+            if not status_icons:
+                continue
+            lerp = self._lerp[idx] if idx < len(self._lerp) else 0.0
+            spread = 17.5 * scale
+            count = len(status_icons)
+            zoom = 1.0 + 0.12 * lerp
+            for m, (fname, tint) in enumerate(status_icons):
+                pm = get_wound_pixmap(fname)
+                if pm.isNull():
+                    continue
+                offset = (m * spread - (count - 1) * spread * 0.5) * (lerp * 0.85 + 0.15)
+                iw = max(16, round(pm.width() * scale * 0.92 * zoom))
+                ih = max(16, round(pm.height() * scale * 0.92 * zoom))
+                ix = round(cx + offset - iw * 0.5)
+                iy = round(cy - offset * 0.2 - ih * 0.5)
+                painter.drawPixmap(QRect(ix, iy, iw, ih), _tint_pixmap_multiply(pm, tint))
 
         painter.end()
 
@@ -183,6 +375,8 @@ class PaperdollWidget(QWidget):
         idx = self._limb_at(event.pos())
         if idx != self.hovered_limb:
             self.hovered_limb = idx
+            if 0 <= idx < len(self._flash):
+                self._flash[idx] = max(self._flash[idx], 0.65)
             self.update()
         if 0 <= idx < len(self.limbs):
             limb = self.limbs[idx]
@@ -198,6 +392,10 @@ class PaperdollWidget(QWidget):
                 flags.append("Dislocated")
             if safe_float(limb.get("bleedAmount"), 0.0) > 0:
                 flags.append(f"Bleed {safe_float(limb.get('bleedAmount'), 0.0):.1f}")
+            if safe_int(limb.get("shrapnel"), 0) > 0:
+                flags.append(f"Shrapnel x{safe_int(limb.get('shrapnel'), 0)}")
+            if safe_bool(limb.get("infected")) or safe_float(limb.get("infectionAmount"), 0.0) >= 25.0:
+                flags.append(f"Infected {safe_float(limb.get('infectionAmount'), 0.0):.0f}%")
             tip = f"{name}\nSkin: {skin:.1f}% | Muscle: {muscle:.1f}%"
             if flags:
                 tip += "\n" + ", ".join(flags)

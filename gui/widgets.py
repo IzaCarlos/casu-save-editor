@@ -3,6 +3,10 @@ import hashlib
 import colorsys
 import random
 from PyQt6.QtWidgets import (
+    QWidget,
+    QHBoxLayout,
+    QLabel,
+    QSlider,
     QSpinBox,
     QDoubleSpinBox,
     QAbstractSpinBox,
@@ -18,6 +22,7 @@ from PyQt6.QtCore import Qt, QObject, QPoint, QEvent, QTimer, QElapsedTimer
 from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QImage, QCursor, QValidator
 
 from core.constants import INT32_MAX
+from core.config import get_preferences
 from core.liquid_colors import LIQUID_COLORS
 from core.item_meta import PLUSHIE_SPRITES, is_plushie_item, get_plushie_state
 
@@ -25,6 +30,7 @@ _ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _ITEMS_DIR = os.path.join(_ROOT_DIR, "assets", "items")
 _PLUSHIES_DIR = os.path.join(_ROOT_DIR, "assets", "plushies")
 _PAPERDOLL_DIR = os.path.join(_ROOT_DIR, "assets", "paperdoll")
+_WOUNDS_DIR = os.path.join(_ROOT_DIR, "assets", "wounds")
 _DROPLET_PATH = os.path.join(_ROOT_DIR, "assets", "droplet.png")
 
 _ICON_CACHE: dict[str, QIcon] = {}
@@ -35,12 +41,12 @@ _PIXMAP_CACHE: dict[str, QPixmap] = {}
 
 
 def _animate_popup_in(popup) -> None:
-    """Subtle fade + downward settle when opening a combobox dropdown."""
+    """Subtle fade + downward settle when opening any dropdown or completer popup."""
     if popup is None or not popup.isVisible():
         return
     end_pos = popup.pos()
     start_pos = QPoint(end_pos.x(), end_pos.y() - 6)
-    popup.setWindowOpacity(0.0)
+    popup.setWindowOpacity(0.15)
     popup.move(start_pos)
     clock = QElapsedTimer()
     clock.start()
@@ -66,8 +72,24 @@ def _animate_popup_in(popup) -> None:
     timer.start()
 
 
+class _PopupShowAnimator(QObject):
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Show:
+            QTimer.singleShot(0, lambda p=obj: _animate_popup_in(p))
+        return False
+
+
+def _attach_popup_animation(popup_widget) -> None:
+    if popup_widget is None or popup_widget.property("_hasPopupAnim"):
+        return
+    popup_widget.setProperty("_hasPopupAnim", True)
+    popup_widget.installEventFilter(_PopupShowAnimator(popup_widget))
+
+
 def confirm_dialog(parent, title: str, text: str, icon=QMessageBox.Icon.Question) -> bool:
-    """Styled QMessageBox confirmation with a subtle fade-in."""
+    """Styled QMessageBox confirmation with fade-in, respecting confirm_actions pref."""
+    if not get_preferences().get("confirm_actions", True):
+        return True
     msg = QMessageBox(parent)
     msg.setIcon(icon)
     msg.setWindowTitle(title)
@@ -93,10 +115,10 @@ def confirm_dialog(parent, title: str, text: str, icon=QMessageBox.Icon.Question
 
 class NoWheelComboBox(QComboBox):
     def showPopup(self):
-        super().showPopup()
         popup = self.view().window()
         if popup is not None and popup is not self.window():
-            _animate_popup_in(popup)
+            _attach_popup_animation(popup)
+        super().showPopup()
 
     def wheelEvent(self, event):
         event.ignore()
@@ -214,6 +236,13 @@ class NoWheelSpinBox(QSpinBox):
         _set_invalid_state(self, False)
         super().setValue(clamped)
 
+    def valueFromText(self, text: str) -> int:
+        s = text.strip()
+        try:
+            return max(self.minimum(), min(self.maximum(), int(float(s))))
+        except ValueError:
+            return max(self.minimum(), min(self.maximum(), self._last_valid))
+
     def validate(self, text: str, pos: int):
         s = text.strip()
         if s in ("", "-"):
@@ -264,6 +293,13 @@ class NoWheelDoubleSpinBox(QDoubleSpinBox):
         self._last_valid = clamped
         _set_invalid_state(self, False)
         super().setValue(clamped)
+
+    def valueFromText(self, text: str) -> float:
+        s = text.strip()
+        try:
+            return max(self.minimum(), min(self.maximum(), float(s)))
+        except ValueError:
+            return max(self.minimum(), min(self.maximum(), self._last_valid))
 
     def validate(self, text: str, pos: int):
         s = text.strip()
@@ -416,18 +452,38 @@ def get_paperdoll_pixmap(filename: str) -> QPixmap:
     return pm
 
 
+def get_wound_pixmap(filename: str) -> QPixmap:
+    key = f"w:{filename.lower()}"
+    if key in _PIXMAP_CACHE:
+        return _PIXMAP_CACHE[key]
+    path = os.path.join(_WOUNDS_DIR, filename.lower())
+    pm = QPixmap(path) if os.path.isfile(path) else QPixmap()
+    _PIXMAP_CACHE[key] = pm
+    return pm
+
+
 def setup_searchable_combo(combo: QComboBox, entries: list[str], icon_fn=None) -> None:
     combo.setEditable(True)
     combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+    combo.setMaxVisibleItems(14)
     combo.clear()
     for entry in entries:
         if icon_fn is not None:
             combo.addItem(icon_fn(entry), entry)
         else:
             combo.addItem(entry)
-    comp = QCompleter(entries, combo)
+    comp = QCompleter(combo.model(), combo)
+    comp.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
     comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
     comp.setFilterMode(Qt.MatchFlag.MatchContains)
+    comp.setMaxVisibleItems(14)
+    popup = comp.popup()
+    if popup is not None:
+        popup.setObjectName("completerPopup")
+        popup.setMinimumHeight(40)
+        if combo.iconSize().isValid():
+            popup.setIconSize(combo.iconSize())
+        _attach_popup_animation(popup)
     combo.setCompleter(comp)
 
 
@@ -480,3 +536,93 @@ def attach_three_state_sorting(table: QTableWidget, default_col: int = 0, on_res
     sorter = ThreeStateSorter(table, default_col=default_col, on_reset=on_reset)
     table._sorter = sorter  # type: ignore[attr-defined]
     return sorter
+
+
+class NoWheelSlider(QSlider):
+    def wheelEvent(self, event):
+        event.ignore()
+
+
+def make_slider_spin_control(spin: QAbstractSpinBox, parent=None) -> QWidget:
+    """Wraps a bounded SpinBox/DoubleSpinBox with an optional synced QSlider + readout label."""
+    box = QWidget(parent)
+    box.setProperty("_isSliderGroup", True)
+    lay = QHBoxLayout(box)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(6)
+
+    is_float = isinstance(spin, QDoubleSpinBox)
+    decimals = spin.decimals() if is_float else 0
+    scale = 10 ** min(2, decimals) if is_float else 1
+    s_min = round(spin.minimum() * scale)
+    s_max = round(spin.maximum() * scale)
+    if s_max - s_min > 50000:
+        scale = 1
+        s_min = int(spin.minimum())
+        s_max = int(spin.maximum())
+
+    slider = NoWheelSlider(Qt.Orientation.Horizontal, box)
+    slider.setRange(s_min, max(s_min, s_max))
+    slider.setValue(max(s_min, min(s_max, round(spin.value() * scale))))
+    slider.setMinimumWidth(85)
+
+    lbl = QLabel(f"{spin.value():.{decimals}f}" if is_float else f"{int(spin.value())}", box)
+    lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    lbl.setMinimumWidth(42)
+
+    def _on_spin_changed(val):
+        text = f"{val:.{decimals}f}" if is_float else f"{int(val)}"
+        lbl.setText(text)
+        target = max(s_min, min(s_max, round(val * scale)))
+        if slider.value() != target:
+            slider.blockSignals(True)
+            slider.setValue(target)
+            slider.blockSignals(False)
+
+    def _on_slider_changed(ival):
+        val = (ival / scale) if is_float else ival
+        if spin.value() != val:
+            spin.setValue(val)
+        text = f"{spin.value():.{decimals}f}" if is_float else f"{int(spin.value())}"
+        lbl.setText(text)
+
+    spin.valueChanged.connect(_on_spin_changed)
+    slider.valueChanged.connect(_on_slider_changed)
+
+    lay.addWidget(slider, 1)
+    lay.addWidget(spin, 1)
+    lay.addWidget(lbl)
+
+    box._slider = slider  # type: ignore[attr-defined]
+    box._spin = spin      # type: ignore[attr-defined]
+    box._readout = lbl    # type: ignore[attr-defined]
+
+    apply_input_mode_to_group(box, get_preferences().get("input_mode", "spinbox"))
+    return box
+
+
+def apply_input_mode_to_group(group: QWidget, mode: str) -> None:
+    slider = getattr(group, "_slider", None)
+    spin = getattr(group, "_spin", None)
+    lbl = getattr(group, "_readout", None)
+    if slider is None or spin is None or lbl is None:
+        return
+    if mode == "slider":
+        slider.setVisible(True)
+        spin.setVisible(False)
+        lbl.setVisible(True)
+    elif mode == "both":
+        slider.setVisible(True)
+        spin.setVisible(True)
+        lbl.setVisible(False)
+    else:
+        slider.setVisible(False)
+        spin.setVisible(True)
+        lbl.setVisible(False)
+
+
+def apply_input_mode_to_widget(root: QWidget, mode: str) -> None:
+    for child in root.findChildren(QWidget):
+        if child.property("_isSliderGroup"):
+            apply_input_mode_to_group(child, mode)
+

@@ -307,19 +307,29 @@ def test_gui_limbs_inspector_and_custom_fields(qapp):
                 "dismembered": False,
                 "customModStat": 42,
             }
-        ],
+        ] + [{"skinHealth": 100.0, "muscleHealth": 100.0} for _ in range(5)],
         "body": {},
     }
     win.tab_limbs.load_data(data)
     tl = win.tab_limbs
 
-    # Limb 0 selected
+    # Limb 0 (Head) selected: cannot be dismembered or receive prosthetics
     tl.table.selectRow(0)
     tl._on_selection_changed()
 
     assert tl.spin_skin.value() == 80.0
     assert tl.chk_dislocated.isChecked() is True
     assert tl.chk_broken.isChecked() is False
+    assert tl.chk_has_shrapnel.isChecked() is True
+    assert tl.chk_dismembered.isEnabled() is False
+    assert tl.pros_box.isHidden() is True
+
+    # Has Shrapnel checkbox syncs with spin_shrapnel
+    tl.chk_has_shrapnel.setChecked(False)
+    assert data["limbs"][0]["shrapnel"] == 0
+    assert tl.spin_shrapnel.value() == 0
+    tl.spin_shrapnel.setValue(3)
+    assert tl.chk_has_shrapnel.isChecked() is True
 
     # Check custom field is displayed
     assert tl.table_custom.rowCount() >= 1
@@ -339,9 +349,15 @@ def test_gui_limbs_inspector_and_custom_fields(qapp):
     tl.chk_broken.setChecked(True)
     assert data["limbs"][0]["broken"] is True
 
-    # Test setting prosthetic
+    # Select Right Forearm (4) and attach prosthetic -> converts entire arm chain (3, 4, 5)
+    tl.table.selectRow(4)
+    tl._on_selection_changed()
+    assert tl.chk_dismembered.isEnabled() is True
+    assert tl.pros_box.isHidden() is False
     tl.combo_prosthetic.setCurrentIndex(1)  # steelprosthesis
-    assert data["limbs"][0].get("prostheticInfo", {}).get("itemId") == "steelprosthesis"
+    assert data["limbs"][3].get("prostheticInfo", {}).get("itemId") == "steelprosthesis"
+    assert data["limbs"][4].get("prostheticInfo", {}).get("itemId") == "steelprosthesis"
+    assert data["limbs"][5].get("prostheticInfo", {}).get("itemId") == "steelprosthesis"
 
 
 def test_gui_save_slot_selector(qapp, sample_save_data):
@@ -383,6 +399,7 @@ def test_gui_null_fields_and_custom_prosthetic(qapp):
                 "dismembered": True,
                 "bleedAmount": 10.0,
             }
+            for _ in range(6)
         ],
         "body": {},
     }
@@ -391,11 +408,12 @@ def test_gui_null_fields_and_custom_prosthetic(qapp):
     assert win.tab_overview.combo_char_type.currentIndex() == 0
 
     win.tab_limbs.load_data(data)
-    win.tab_limbs.table.selectRow(0)
+    win.tab_limbs.table.selectRow(4)
     win.tab_limbs._on_selection_changed()
     win.tab_limbs.txt_pros_id.setText("demonic_arm_prosthetic")
-    assert data["limbs"][0]["prostheticInfo"]["hasProsthetic"] is True
-    assert data["limbs"][0]["prostheticInfo"]["itemId"] == "demonic_arm_prosthetic"
+    assert data["limbs"][3]["prostheticInfo"]["hasProsthetic"] is True
+    assert data["limbs"][4]["prostheticInfo"]["itemId"] == "demonic_arm_prosthetic"
+    assert data["limbs"][5]["prostheticInfo"]["itemId"] == "demonic_arm_prosthetic"
     assert win.tab_limbs.combo_prosthetic.currentIndex() == 4
 
 
@@ -465,8 +483,8 @@ def test_gui_paperdoll_species_and_selection(qapp):
     win.tab_limbs._on_paperdoll_limb_clicked(5)
     assert win.tab_limbs.table.currentRow() == 5
 
-    # Prosthetic propagation: Upper left arm (6) -> forearm (7) + hand (8)
-    win.tab_limbs.table.selectRow(6)
+    # Prosthetic propagation: Changing left forearm (7) converts whole arm chain (6, 7, 8)
+    win.tab_limbs.table.selectRow(7)
     win.tab_limbs._on_selection_changed()
     win.tab_limbs.combo_prosthetic.setCurrentIndex(3)  # peo
     assert data["limbs"][6]["prostheticInfo"]["itemId"] == "peo"
@@ -704,6 +722,128 @@ def test_gui_spinbox_red_validation_run_rarity_overscroll_and_raw_lint(qapp):
     qapp.processEvents()
     cb.hidePopup()
     cb.close()
+
+    # 6. Long-decimal entry does not reset to 0.0, happiness allows negatives, and Spawn dropdown animates
+    sp_dec = float_spin(0.0, 100.0, decimals=1)
+    sp_dec.setValue(50.0)
+    long_txt = "28.2222222222222222222222222222222"
+    sp_dec.lineEdit().setText(long_txt)
+    sp_dec.interpretText()
+    assert abs(sp_dec.value() - 28.22222222222222) < 1e-6
+
+    win.tab_overview.spin_happiness.setValue(-45.5)
+    assert win.tab_overview.spin_happiness.value() == -45.5
+
+    win.tab_items.combo_add_item.showPopup()
+    assert win.tab_items.combo_add_item.view().window().property("_hasPopupAnim") is True
+    win.tab_items.combo_add_item.hidePopup()
+    comp = win.tab_items.combo_add_item.completer()
+    assert comp is not None
+    assert comp.model() is win.tab_items.combo_add_item.model()
+    assert comp.popup().objectName() == "completerPopup"
+    assert comp.popup().property("_hasPopupAnim") is True
+
+    # 7. Paperdoll collects tiered vanilla bleed, shrapnel, fracture icons and preserves dark outlines
+    from PyQt6.QtGui import QColor
+    from gui.paperdoll import _tint_pixmap_multiply, _bleed_gradient_color
+    from gui.widgets import get_wound_pixmap
+
+    assert _bleed_gradient_color(10.0).getRgb()[:3] == (255, 255, 0)
+    assert _bleed_gradient_color(100.0).getRgb()[:3] == (53, 7, 0)
+    bleed_pm = get_wound_pixmap("bleeding.png")
+    tinted = _tint_pixmap_multiply(bleed_pm, QColor(255, 255, 0, 255)).toImage()
+    # Outline pixels must stay dark (not pure white or pure yellow overwrite)
+    has_dark = any(
+        tinted.pixelColor(x, y).alpha() > 200 and tinted.pixelColor(x, y).red() < 60
+        for y in range(tinted.height())
+        for x in range(tinted.width())
+    )
+    assert has_dark is True
+
+    pd = win.tab_limbs.paperdoll
+    pd.set_data([
+        {"skinHealth": 100.0, "muscleHealth": 0.0, "bleedAmount": 25.0, "shrapnel": 2, "broken": True, "bandageSlowAmount": 0.0},
+        {"skinHealth": 100.0, "muscleHealth": 80.0, "bleedAmount": 5.0, "bandageSlowAmount": 1.0, "dismembered": False},
+    ])
+    names0 = [f for f, _ in pd._collect_wound_icons(pd.limbs[0])]
+    names1 = [f for f, _ in pd._collect_wound_icons(pd.limbs[1])]
+    assert "strongbleed.png" in names0
+    assert "shrapnel.png" in names0
+    assert "brokenbone.png" in names0
+    assert "midbleedingbandaged.png" in names1
+    pd.repaint()
+
+
+def test_v120_tourniquet_border_settings_and_sliders(qapp, monkeypatch, tmp_path):
+    import core.config as cfg_mod
+    monkeypatch.setattr(cfg_mod, "CONFIG_FILE", str(tmp_path / "prefs.json"))
+
+    from gui.widgets import get_wound_pixmap, NoWheelSlider
+    from gui.settings_dialog import SettingsDialog
+    from gui.themes import LIGHT_STYLE, DARK_STYLE
+
+    assert not get_wound_pixmap("tourniqueticon.png").isNull()
+
+    win = MainWindow()
+    limbs = [{"skinHealth": 100.0, "muscleHealth": 100.0} for _ in range(15)]
+    limbs[0]["skinHealth"] = 10.0
+    limbs[1]["infected"] = True
+    limbs[1]["infectionAmount"] = 80.0
+    limbs[3]["blockedBleeding"] = True
+    limb_comps = [{} for _ in range(15)]
+    limb_comps[6] = {"TourniquetScript, Assembly-CSharp": {"timeApplied": 270.0, "condition": 0.9}}
+
+    pd = win.tab_limbs.paperdoll
+    pd.set_data(limbs, species=0, selected_limb=0, limb_components=limb_comps)
+
+    # Selected limb with low skinHealth keeps red border instead of white override
+    _, out_head = pd._limb_colors(limbs[0], 0)
+    assert out_head.red() > 200 and out_head.green() < 60
+
+    # Infected limb with healthy muscle should not become purple
+    fill_inf, _ = pd._limb_colors(limbs[1], 1)
+    assert fill_inf.blue() < 40
+
+    # Tourniquet tint checks both TourniquetScript component and blockedBleeding fallback
+    tq_comp = pd._tourniquet_tint(6)
+    assert tq_comp is not None and tq_comp.red() == 255 and tq_comp.green() < 150
+    tq_flag = pd._tourniquet_tint(3)
+    assert tq_flag is not None and tq_flag.getRgb()[:3] == (255, 255, 255)
+    assert pd._tourniquet_tint(4) is None
+    pd.repaint()
+
+    # Settings dialog + theme + slider input modes
+    dlg = SettingsDialog(win, on_applied=win.apply_preferences)
+    dlg.combo_theme.setCurrentIndex(1)  # light
+    dlg.combo_input_mode.setCurrentIndex(2)  # both
+    dlg.chk_tab_anims.setChecked(False)
+    dlg._on_apply()
+
+    assert win.styleSheet() == LIGHT_STYLE
+    assert cfg_mod.get_preferences()["theme"] == "light"
+    assert cfg_mod.get_preferences()["input_mode"] == "both"
+
+    # Slider <-> SpinBox bidirectional sync on Limbs & Overview
+    win.tab_limbs.load_data({"items": [], "itemComponents": [], "limbs": limbs, "limbComponents": limb_comps, "body": {}})
+    skin_parent = win.tab_limbs.spin_skin.parentWidget()
+    skin_slider = skin_parent.findChild(NoWheelSlider)
+    assert skin_slider is not None
+    assert not skin_slider.isHidden()
+    assert not win.tab_limbs.spin_skin.isHidden()
+    skin_slider.setValue(455)  # 45.5 with 1 decimal scale
+    assert abs(win.tab_limbs.spin_skin.value() - 45.5) < 0.01
+
+    dlg.combo_input_mode.setCurrentIndex(1)  # slider only
+    dlg._on_apply()
+    assert not skin_slider.isHidden()
+    assert win.tab_limbs.spin_skin.isHidden()
+
+    dlg.combo_theme.setCurrentIndex(0)  # restore dark
+    dlg.combo_input_mode.setCurrentIndex(0)  # spinbox
+    dlg._on_apply()
+    assert win.styleSheet() == DARK_STYLE
+
+
 
 
 

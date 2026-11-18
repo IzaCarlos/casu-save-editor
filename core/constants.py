@@ -2,7 +2,7 @@ import math
 
 # casu-save-editor constants
 # version format: RELEASE.MAJOR.MINOR.PATCH (1 = indev)
-VERSION = "1.17.2.0"
+VERSION = "1.20.0.0"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647

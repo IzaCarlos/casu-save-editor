@@ -15,7 +15,14 @@ from core.item_meta import (
     is_battery_item,
     WEAR_SLOT_DEFINITIONS,
 )
-from core.modifier import add_item, repair_all_items, clear_toxins_and_rads, set_limb_prosthetic
+from core.modifier import (
+    add_item,
+    repair_all_items,
+    clear_toxins_and_rads,
+    set_limb_prosthetic,
+    apply_prosthetic_to_limb,
+    set_limb_dismembered,
+)
 
 
 def test_combatpen_multi_liquid():
@@ -72,8 +79,23 @@ def test_prosthetics():
     set_limb_prosthetic(limb, "steelprosthesis")
     assert limb["prostheticInfo"]["hasProsthetic"] is True
     assert limb["prostheticInfo"]["itemId"] == "steelprosthesis"
+    assert limb["prostheticInfo"]["destroyItem"] == "scrapmetal"
     assert limb["dismembered"] is False
     assert limb["bleedAmount"] == 0.0
+
+    # Trunk/head (0, 1, 2) cannot receive prosthetics or dismemberment; forearm converts full chain
+    limbs = [{"dismembered": False, "prostheticInfo": {"hasProsthetic": False, "itemId": ""}} for _ in range(15)]
+    assert apply_prosthetic_to_limb(limbs, 0, "peo") == []
+    assert limbs[0]["prostheticInfo"]["hasProsthetic"] is False
+    assert set_limb_dismembered(limbs, 0, True) == []
+    assert limbs[0]["dismembered"] is False
+
+    affected = apply_prosthetic_to_limb(limbs, 7, "peo")
+    assert affected == [6, 7, 8]
+    for i in (6, 7, 8):
+        assert limbs[i]["prostheticInfo"]["itemId"] == "peo"
+        assert limbs[i]["prostheticInfo"]["destroyItem"] == "titaniumsheet"
+        assert limbs[i]["prostheticInfo"]["maxHoles"] == 20
 
 
 def test_clear_toxins_and_rads():

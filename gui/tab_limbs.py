@@ -21,8 +21,22 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
 
 from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool, parse_dynamic_value
-from core.modifier import heal_limbs, set_limb_prosthetic, apply_prosthetic_to_limb, set_limb_dismembered
-from gui.widgets import int_spin, float_spin, NoWheelComboBox, NoOverscrollTableWidget, enable_smooth_scrolling, confirm_dialog
+from core.modifier import (
+    heal_limbs,
+    set_limb_prosthetic,
+    apply_prosthetic_to_limb,
+    set_limb_dismembered,
+    clear_limb_tourniquets,
+)
+from gui.widgets import (
+    int_spin,
+    float_spin,
+    make_slider_spin_control,
+    NoWheelComboBox,
+    NoOverscrollTableWidget,
+    enable_smooth_scrolling,
+    confirm_dialog,
+)
 from gui.paperdoll import PaperdollWidget
 
 INSPECTOR_LIMB_KEYS = {
@@ -32,7 +46,6 @@ INSPECTOR_LIMB_KEYS = {
     "broken",
     "dislocated",
     "dismembered",
-    "splinted",
     "infected",
     "blockedBleeding",
     "bleedAmount",
@@ -151,22 +164,22 @@ class LimbsTab(QWidget):
         health_grid.addWidget(QLabel("Skin Health:"), 0, 0)
         self.spin_skin = float_spin(0.0, 100.0, decimals=1)
         self.spin_skin.valueChanged.connect(self._on_inspector_stat_changed)
-        health_grid.addWidget(self.spin_skin, 0, 1)
+        health_grid.addWidget(make_slider_spin_control(self.spin_skin), 0, 1)
 
         health_grid.addWidget(QLabel("Muscle Health:"), 0, 2)
         self.spin_muscle = float_spin(0.0, 100.0, decimals=1)
         self.spin_muscle.valueChanged.connect(self._on_inspector_stat_changed)
-        health_grid.addWidget(self.spin_muscle, 0, 3)
+        health_grid.addWidget(make_slider_spin_control(self.spin_muscle), 0, 3)
 
         health_grid.addWidget(QLabel("Bleed Amount:"), 1, 0)
         self.spin_bleed = float_spin(0.0, 100.0, decimals=1)
         self.spin_bleed.valueChanged.connect(self._on_inspector_stat_changed)
-        health_grid.addWidget(self.spin_bleed, 1, 1)
+        health_grid.addWidget(make_slider_spin_control(self.spin_bleed), 1, 1)
 
         health_grid.addWidget(QLabel("Pain:"), 1, 2)
         self.spin_pain = float_spin(0.0, 100.0, decimals=1)
         self.spin_pain.valueChanged.connect(self._on_inspector_stat_changed)
-        health_grid.addWidget(self.spin_pain, 1, 3)
+        health_grid.addWidget(make_slider_spin_control(self.spin_pain), 1, 3)
 
         health_grid.addWidget(QLabel("Shrapnel:"), 2, 0)
         self.spin_shrapnel = int_spin(0, 9999)
@@ -176,7 +189,7 @@ class LimbsTab(QWidget):
         health_grid.addWidget(QLabel("Infection:"), 2, 2)
         self.spin_infection = float_spin(0.0, 100.0, decimals=1)
         self.spin_infection.valueChanged.connect(self._on_inspector_stat_changed)
-        health_grid.addWidget(self.spin_infection, 2, 3)
+        health_grid.addWidget(make_slider_spin_control(self.spin_infection), 2, 3)
 
         ins_box_layout.addLayout(health_grid)
 
@@ -197,9 +210,9 @@ class LimbsTab(QWidget):
         self.chk_dismembered.stateChanged.connect(self._on_inspector_flag_changed)
         cond_layout.addWidget(self.chk_dismembered, 1, 0)
 
-        self.chk_splinted = QCheckBox("Splinted")
-        self.chk_splinted.stateChanged.connect(self._on_inspector_flag_changed)
-        cond_layout.addWidget(self.chk_splinted, 1, 1)
+        self.chk_has_shrapnel = QCheckBox("Has Shrapnel")
+        self.chk_has_shrapnel.stateChanged.connect(self._on_inspector_flag_changed)
+        cond_layout.addWidget(self.chk_has_shrapnel, 1, 1)
 
         self.chk_infected = QCheckBox("Infected")
         self.chk_infected.stateChanged.connect(self._on_inspector_flag_changed)
@@ -211,8 +224,8 @@ class LimbsTab(QWidget):
 
         ins_box_layout.addWidget(cond_box)
 
-        pros_box = QGroupBox("Prosthetic Setup")
-        pros_layout = QVBoxLayout(pros_box)
+        self.pros_box = QGroupBox("Prosthetic Setup")
+        pros_layout = QVBoxLayout(self.pros_box)
         pros_layout.setSpacing(8)
 
         p_row1 = QHBoxLayout()
@@ -242,7 +255,7 @@ class LimbsTab(QWidget):
         p_row2.addWidget(self.btn_apply_pros_chain)
         pros_layout.addLayout(p_row2)
 
-        ins_box_layout.addWidget(pros_box)
+        ins_box_layout.addWidget(self.pros_box)
 
         custom_box = QGroupBox("Custom Limb Fields")
         custom_layout = QVBoxLayout(custom_box)
@@ -290,6 +303,7 @@ class LimbsTab(QWidget):
             self.data.get("limbs") or [],
             species=species,
             selected_limb=max(0, self.table.currentRow()),
+            limb_components=self.data.get("limbComponents") or [],
         )
 
     def load_data(self, data: dict):
@@ -313,6 +327,8 @@ class LimbsTab(QWidget):
             tags.append("Bleed")
         if safe_bool(limb.get("infected")):
             tags.append("Infected")
+        if safe_int(limb.get("shrapnel"), 0) > 0:
+            tags.append("Shrapnel")
         return ", ".join(tags) if tags else "OK"
 
     def populate_table(self):
@@ -381,15 +397,19 @@ class LimbsTab(QWidget):
         self.spin_muscle.setValue(safe_float(limb.get("muscleHealth"), 100.0, 0.0, 100.0))
         self.spin_bleed.setValue(safe_float(limb.get("bleedAmount"), 0.0, 0.0, 100.0))
         self.spin_pain.setValue(safe_float(limb.get("pain"), 0.0, 0.0, 100.0))
-        self.spin_shrapnel.setValue(safe_int(limb.get("shrapnel"), 0, 0, 9999))
+        shrap_val = safe_int(limb.get("shrapnel"), 0, 0, 9999)
+        self.spin_shrapnel.setValue(shrap_val)
         self.spin_infection.setValue(safe_float(limb.get("infectionAmount"), 0.0, 0.0, 100.0))
 
+        can_amputate_or_pros = row > 2
         self.chk_broken.setChecked(safe_bool(limb.get("broken")))
         self.chk_dislocated.setChecked(safe_bool(limb.get("dislocated")))
-        self.chk_dismembered.setChecked(safe_bool(limb.get("dismembered")))
-        self.chk_splinted.setChecked(safe_bool(limb.get("splinted")))
+        self.chk_dismembered.setEnabled(can_amputate_or_pros)
+        self.chk_dismembered.setChecked(safe_bool(limb.get("dismembered")) if can_amputate_or_pros else False)
+        self.chk_has_shrapnel.setChecked(shrap_val > 0)
         self.chk_infected.setChecked(safe_bool(limb.get("infected")))
         self.chk_blocked_bleed.setChecked(safe_bool(limb.get("blockedBleeding")))
+        self.pros_box.setVisible(can_amputate_or_pros)
 
         pros_info = limb.get("prostheticInfo") or {}
         has_pros = safe_bool(pros_info.get("hasProsthetic"))
@@ -431,8 +451,13 @@ class LimbsTab(QWidget):
         limb["muscleHealth"] = self.spin_muscle.value()
         limb["bleedAmount"] = self.spin_bleed.value()
         limb["pain"] = self.spin_pain.value()
-        limb["shrapnel"] = self.spin_shrapnel.value()
+        shrap_val = self.spin_shrapnel.value()
+        limb["shrapnel"] = shrap_val
         limb["infectionAmount"] = self.spin_infection.value()
+
+        self._is_updating = True
+        self.chk_has_shrapnel.setChecked(shrap_val > 0)
+        self._is_updating = False
 
         self._update_table_row(row)
 
@@ -447,14 +472,29 @@ class LimbsTab(QWidget):
         limb = limbs[row]
         limb["broken"] = self.chk_broken.isChecked()
         limb["dislocated"] = self.chk_dislocated.isChecked()
-        limb["splinted"] = self.chk_splinted.isChecked()
         limb["infected"] = self.chk_infected.isChecked()
-        limb["blockedBleeding"] = self.chk_blocked_bleed.isChecked()
+        blocked = self.chk_blocked_bleed.isChecked()
+        limb["blockedBleeding"] = blocked
+        if not blocked:
+            clear_limb_tourniquets(self.data.get("limbComponents"), [row])
 
-        dism = self.chk_dismembered.isChecked()
+        has_shrap = self.chk_has_shrapnel.isChecked()
+        cur_shrap = safe_int(limb.get("shrapnel"), 0, 0, 9999)
+        if has_shrap and cur_shrap <= 0:
+            limb["shrapnel"] = 1
+            self._is_updating = True
+            self.spin_shrapnel.setValue(1)
+            self._is_updating = False
+        elif not has_shrap and cur_shrap > 0:
+            limb["shrapnel"] = 0
+            self._is_updating = True
+            self.spin_shrapnel.setValue(0)
+            self._is_updating = False
+
+        dism = self.chk_dismembered.isChecked() if row > 2 else False
         affected = [row]
-        if dism != safe_bool(limb.get("dismembered")):
-            affected = set_limb_dismembered(limbs, row, dism)
+        if dism != safe_bool(limb.get("dismembered")) or (row <= 2 and safe_bool(limb.get("dismembered"))):
+            affected = set_limb_dismembered(limbs, row, dism) or [row]
         for i in affected:
             self._update_table_row(i)
         if dism:
@@ -465,13 +505,13 @@ class LimbsTab(QWidget):
             return
         row = self.table.currentRow()
         limbs = self.data.get("limbs") or []
-        if not (0 <= row < len(limbs)):
+        if row <= 2 or not (0 <= row < len(limbs)):
             return
 
         self._is_updating = True
         idx = self.combo_prosthetic.currentIndex()
         preset_map = {0: "", 1: "steelprosthesis", 2: "peglimb", 3: "peo"}
-        affected = [row]
+        affected = []
         if idx in preset_map:
             pid = preset_map[idx]
             affected = apply_prosthetic_to_limb(limbs, row, pid)
@@ -490,7 +530,7 @@ class LimbsTab(QWidget):
             return
         row = self.table.currentRow()
         limbs = self.data.get("limbs") or []
-        if not (0 <= row < len(limbs)):
+        if row <= 2 or not (0 <= row < len(limbs)):
             return
 
         pros_id = self.txt_pros_id.text().strip()
@@ -517,15 +557,11 @@ class LimbsTab(QWidget):
             return
         row = self.table.currentRow()
         limbs = self.data.get("limbs") or []
-        if not (0 <= row < len(limbs)):
+        if row <= 2 or not (0 <= row < len(limbs)):
             return
-        chains = ((3, 4, 5), (6, 7, 8), (9, 10, 11), (12, 13, 14))
-        target_chain = next((c for c in chains if row in c), (row,))
         pros_id = self.txt_pros_id.text().strip()
-        for idx in target_chain:
-            if 0 <= idx < len(limbs):
-                set_limb_prosthetic(limbs[idx], pros_id)
-                self._update_table_row(idx)
+        for idx in apply_prosthetic_to_limb(limbs, row, pros_id):
+            self._update_table_row(idx)
         self._on_selection_changed()
 
     def _update_table_row(self, row: int):
@@ -621,7 +657,6 @@ class LimbsTab(QWidget):
             "muscleHealth": 100.0,
             "dislocated": False,
             "broken": False,
-            "splinted": False,
             "infected": False,
             "infectionAmount": 0.0,
             "pain": 0.0,
@@ -633,6 +668,7 @@ class LimbsTab(QWidget):
         for t_key in ("boneHealTimer", "dislocationTimer"):
             if t_key in limb:
                 limb[t_key] = 0.0
+        clear_limb_tourniquets(self.data.get("limbComponents"), [row])
         self._update_table_row(row)
         self._on_selection_changed()
 

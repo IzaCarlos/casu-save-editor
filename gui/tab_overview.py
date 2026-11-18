@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
 from core.constants import safe_int, safe_float, safe_bool
 from core.modifier import unmark_cheated, full_heal_everything, clear_toxins_and_rads
 from core.item_meta import PAINKILLERS_COMP_KEY
-from gui.widgets import int_spin, float_spin, NoWheelComboBox, enable_smooth_scrolling
+from gui.widgets import int_spin, float_spin, make_slider_spin_control, NoWheelComboBox, enable_smooth_scrolling
 
 
 def _setup_two_col_grid(grid: QGridLayout) -> None:
@@ -155,7 +155,7 @@ class OverviewTab(QWidget):
         self.spin_stamina = self._add_stat(vitals_grid, "Stamina:", 5, 0, 0.0, 200.0)
         self.spin_energy = self._add_stat(vitals_grid, "Energy:", 5, 2, 0.0, 200.0)
         self.spin_temp = self._add_stat(vitals_grid, "Body Temp (C):", 6, 0, 0.0, 50.0)
-        self.spin_happiness = self._add_stat(vitals_grid, "Happiness:", 6, 2, 0.0, 100.0)
+        self.spin_happiness = self._add_stat(vitals_grid, "Happiness:", 6, 2, -100.0, 100.0)
 
         layout.addWidget(vitals_box)
 
@@ -245,7 +245,7 @@ class OverviewTab(QWidget):
     def _add_stat(self, grid: QGridLayout, label: str, row: int, col: int, min_v: float, max_v: float):
         grid.addWidget(QLabel(label), row, col)
         spin = float_spin(min_v, max_v, decimals=1)
-        grid.addWidget(spin, row, col + 1)
+        grid.addWidget(make_slider_spin_control(spin), row, col + 1)
         return spin
 
     def load_data(self, data: dict):
@@ -292,7 +292,7 @@ class OverviewTab(QWidget):
         self.spin_stamina.setValue(safe_float(body.get("stamina"), 100.0, 0.0, 200.0))
         self.spin_energy.setValue(safe_float(body.get("energy"), 100.0, 0.0, 200.0))
         self.spin_temp.setValue(safe_float(body.get("temperature"), 36.6, 0.0, 50.0))
-        self.spin_happiness.setValue(safe_float(body.get("happiness"), 100.0, 0.0, 100.0))
+        self.spin_happiness.setValue(safe_float(body.get("happiness"), 100.0, -100.0, 100.0))
 
         self.chk_disfigured.setChecked(safe_bool(body.get("disfigured"), False))
         self.chk_eye_gone.setChecked(safe_bool(body.get("eyeGone"), False))

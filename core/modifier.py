@@ -106,7 +106,18 @@ def clear_toxins_and_rads(data: dict) -> None:
         })
 
 
+def clear_limb_tourniquets(limb_comps: list, indices: list[int] | None = None) -> None:
+    if not isinstance(limb_comps, list):
+        return
+    targets = indices if indices is not None else range(len(limb_comps))
+    for i in targets:
+        if 0 <= i < len(limb_comps) and isinstance(limb_comps[i], dict):
+            for k in [k for k in limb_comps[i] if "TourniquetScript" in str(k)]:
+                limb_comps[i].pop(k, None)
+
+
 def heal_limbs(data: dict) -> None:
+    clear_limb_tourniquets(data.get("limbComponents"))
     for limb in data.get("limbs", []):
         limb.update({
             "skinHealth": 100.0,
@@ -156,32 +167,41 @@ def get_parent_limb_indices(idx: int) -> list[int]:
     return [idx]
 
 
+_PROSTHETIC_PRESETS = {
+    "peglimb": (-0.55, -0.1, "woodscraps", "Sprites/peglimboverlay", 10, 0.412, 0.231, 0.174),
+    "steelprosthesis": (0.0, 0.2, "scrapmetal", "Sprites/steelprosthesisoverlay", 15, 0.5, 0.5, 0.5),
+    "peo": (0.25, 0.6, "titaniumsheet", "Sprites/peooverlay", 20, 0.361, 0.729, 0.729),
+}
+
+
 def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
     prosthetic_id = prosthetic_id.strip() if prosthetic_id else ""
     prev = limb.get("prostheticInfo")
     if not isinstance(prev, dict):
         prev = {}
     if prosthetic_id:
-        if prosthetic_id == "peo":
-            force, armor = 0.5, 0.0
-        elif prosthetic_id == "steelprosthesis":
-            force, armor = 0.2, 0.25
-        elif prosthetic_id == "peglimb":
-            force, armor = -0.15, 0.0
+        if prosthetic_id in _PROSTHETIC_PRESETS:
+            force, armor, destroy_id, app_path, holes, r, g, b = _PROSTHETIC_PRESETS[prosthetic_id]
         else:
             force = float(prev.get("forceChange", 0.2))
             armor = float(prev.get("armorChange", 0.0))
+            destroy_id = prosthetic_id
+            app_path = str(prev.get("appearancePath", ""))
+            holes = int(prev.get("maxHoles", 0))
+            r = float(prev.get("r", 0.0))
+            g = float(prev.get("g", 0.0))
+            b = float(prev.get("b", 0.0))
         limb["prostheticInfo"] = {
             "hasProsthetic": True,
             "itemId": prosthetic_id,
             "forceChange": force,
             "armorChange": armor,
-            "destroyItem": prosthetic_id,
-            "appearancePath": str(prev.get("appearancePath", "")),
-            "maxHoles": int(prev.get("maxHoles", 0)),
-            "r": float(prev.get("r", 0.0)),
-            "g": float(prev.get("g", 0.0)),
-            "b": float(prev.get("b", 0.0)),
+            "destroyItem": destroy_id,
+            "appearancePath": app_path,
+            "maxHoles": holes,
+            "r": r,
+            "g": g,
+            "b": b,
         }
         limb["dismembered"] = False
         limb["bleedAmount"] = 0.0
@@ -201,16 +221,24 @@ def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
 
 
 def apply_prosthetic_to_limb(limbs: list[dict], idx: int, prosthetic_id: str) -> list[int]:
-    """Attaches or removes a prosthetic on idx and all child limbs (matches Limb.AttachProsthetic)."""
-    affected = [i for i in get_lower_limb_indices(idx) if 0 <= i < len(limbs)]
+    """Attaches or removes a prosthetic across the whole arm/leg chain (trunk/head 0..2 cannot have prosthetics)."""
+    if idx <= 2 or not (0 <= idx < len(limbs)):
+        return []
+    chain = next((c for c in LIMB_CHAINS if idx in c), None)
+    if chain is None:
+        return []
+    affected = [i for i in chain if 0 <= i < len(limbs)]
     for i in affected:
         set_limb_prosthetic(limbs[i], prosthetic_id)
     return affected
 
 
 def set_limb_dismembered(limbs: list[dict], idx: int, dismembered: bool) -> list[int]:
-    """Amputates idx and all distal child limbs, or reattaches proximal parents if needed."""
+    """Amputates idx and all distal child limbs (head/thorax/abdomen 0..2 cannot be dismembered)."""
     if not (0 <= idx < len(limbs)):
+        return []
+    if idx <= 2:
+        limbs[idx]["dismembered"] = False
         return []
     if dismembered:
         affected = [i for i in get_lower_limb_indices(idx) if 0 <= i < len(limbs)]

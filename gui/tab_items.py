@@ -74,6 +74,7 @@ from gui.widgets import (
     confirm_dialog,
     int_spin,
     float_spin,
+    make_slider_spin_control,
     get_item_icon,
     get_plushie_icon,
     get_item_display_icon,
@@ -445,8 +446,7 @@ class ItemsTab(QWidget):
         self.spin_ins_cond = float_spin(0.0, 100.0)
         self.spin_ins_cond.setValue(100.0)
         self.spin_ins_cond.valueChanged.connect(self._on_ins_cond_edited)
-        cond_layout.addWidget(self.spin_ins_cond)
-        cond_layout.addStretch()
+        cond_layout.addWidget(make_slider_spin_control(self.spin_ins_cond), 1)
 
         inspect_layout.addWidget(self.frame_ins_cond)
 

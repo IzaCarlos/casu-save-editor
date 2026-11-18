@@ -5,6 +5,13 @@ from .save_io import get_default_save_path
 
 CONFIG_FILE = os.path.join(os.path.expanduser("~"), ".casu_save_editor.json")
 
+DEFAULT_PREFS = {
+    "theme": "dark",
+    "input_mode": "spinbox",  # "spinbox" | "slider" | "both"
+    "tab_animations": True,
+    "confirm_actions": True,
+}
+
 
 def load_config() -> dict:
     if os.path.isfile(CONFIG_FILE):
@@ -22,6 +29,33 @@ def save_config(cfg: dict) -> None:
             json.dump(cfg, f, indent=2)
     except Exception:
         pass
+
+
+def get_preferences() -> dict:
+    cfg = load_config()
+    prefs = dict(DEFAULT_PREFS)
+    raw = cfg.get("prefs")
+    if isinstance(raw, dict):
+        if raw.get("theme") in ("dark", "light"):
+            prefs["theme"] = raw["theme"]
+        if raw.get("input_mode") in ("spinbox", "slider", "both"):
+            prefs["input_mode"] = raw["input_mode"]
+        if isinstance(raw.get("tab_animations"), bool):
+            prefs["tab_animations"] = raw["tab_animations"]
+        if isinstance(raw.get("confirm_actions"), bool):
+            prefs["confirm_actions"] = raw["confirm_actions"]
+    return prefs
+
+
+def save_preferences(prefs: dict) -> dict:
+    cfg = load_config()
+    merged = get_preferences()
+    for k in DEFAULT_PREFS:
+        if k in prefs:
+            merged[k] = prefs[k]
+    cfg["prefs"] = merged
+    save_config(cfg)
+    return merged
 
 
 def get_save_directory() -> str:
