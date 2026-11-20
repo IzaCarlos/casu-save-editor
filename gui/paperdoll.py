@@ -317,9 +317,11 @@ class PaperdollWidget(QWidget):
             base_pm = pm_out if not pm_out.isNull() else pm_mid
             out_w = max(1, round(base_pm.width() * part_scale))
             out_h = max(1, round(base_pm.height() * part_scale))
-            cx = cx_origin + vx * scale + jx
-            cy = cy_origin + vy_draw * scale + jy
-            centers[idx] = (cx, cy)
+            cx0 = cx_origin + vx * scale
+            cy0 = cy_origin + vy_draw * scale
+            centers[idx] = (cx0, cy0)
+            cx = cx0 + jx
+            cy = cy0 + jy
             rect = QRect(round(cx - out_w * 0.5), round(cy - out_h * 0.5), out_w, out_h)
             self._hit_rects[idx] = rect
 

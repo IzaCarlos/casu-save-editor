@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
 )
 from PyQt6.QtCore import Qt, QTimer, QVariantAnimation, QEasingCurve, QElapsedTimer
-from PyQt6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter
+from PyQt6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter, QCursor
 
 from core.constants import VERSION, safe_int
 from core.save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
@@ -96,8 +96,10 @@ class MainWindow(QMainWindow):
         self._saved_snapshot = ""
         self.last_tab_idx = 0
         self._saves_cache = []
+        self._drag_highlighted = False
 
         self._init_ui()
+        self._disable_child_drops()
         self._tab_veil = _TabVeilOverlay(self.tabs.findChild(QStackedWidget) or self.tabs)
         self._init_shortcuts()
         self.apply_preferences(self._prefs)
@@ -367,24 +369,42 @@ class MainWindow(QMainWindow):
             self._refresh_save_slot_list()
             self.status.showMessage(f"Saves folder set to: {chosen}")
 
+    def _disable_child_drops(self):
+        from PyQt6.QtWidgets import QLineEdit, QPlainTextEdit
+        for w in self.findChildren((QLineEdit, QPlainTextEdit)):
+            w.setAcceptDrops(False)
+
     def dragEnterEvent(self, event: QDragEnterEvent):
         if event.mimeData().hasUrls():
             event.acceptProposedAction()
-            self.drop_frame.setStyleSheet("""
-                QFrame#dropBanner {
-                    background-color: #1e293b;
-                    border: 1px dashed #10b981;
-                    border-radius: 6px;
-                    padding: 4px 10px;
-                }
-            """)
+            if not self._drag_highlighted:
+                self._drag_highlighted = True
+                colors = get_theme_colors(self._prefs.get("theme", "dark"))
+                self.drop_frame.setStyleSheet(f"""
+                    QFrame#dropBanner {{
+                        background-color: {colors['drop_bg']};
+                        border: 1px dashed #10b981;
+                        border-radius: 6px;
+                        padding: 4px 10px;
+                    }}
+                """)
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragLeaveEvent(self, event):
+        if self.rect().contains(self.mapFromGlobal(QCursor.pos())):
+            return
+        self._drag_highlighted = False
         self._restore_drop_banner()
 
     def dropEvent(self, event: QDropEvent):
+        self._drag_highlighted = False
         self._restore_drop_banner()
         urls = event.mimeData().urls()
         if urls:

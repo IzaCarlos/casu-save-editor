@@ -15,11 +15,13 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QCompleter,
     QTableWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
     QToolTip,
     QMessageBox,
 )
-from PyQt6.QtCore import Qt, QObject, QPoint, QEvent, QTimer, QElapsedTimer
-from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QImage, QCursor, QValidator
+from PyQt6.QtCore import Qt, QObject, QPoint, QRect, QEvent, QTimer, QElapsedTimer
+from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QPen, QImage, QCursor, QValidator
 
 from core.constants import INT32_MAX
 from core.config import get_preferences
@@ -490,15 +492,16 @@ def setup_searchable_combo(combo: QComboBox, entries: list[str], icon_fn=None) -
 class ThreeStateSorter(QObject):
     """Cycles column clicks through Ascending -> Descending -> Default order."""
 
-    def __init__(self, table: QTableWidget, default_col: int = 0, on_reset=None):
-        super().__init__(table)
-        self.table = table
+    def __init__(self, view, default_col: int = 0, on_reset=None):
+        super().__init__(view)
+        self.table = view
         self.default_col = default_col
         self.on_reset = on_reset
         self.sort_col = -1
         self.sort_dir = Qt.SortOrder.AscendingOrder
-        table.setSortingEnabled(False)
-        hdr = table.horizontalHeader()
+        self._is_tree = isinstance(view, QTreeWidget)
+        view.setSortingEnabled(False)
+        hdr = view.header() if self._is_tree else view.horizontalHeader()
         hdr.setSectionsClickable(True)
         hdr.setSortIndicatorShown(False)
         hdr.sectionClicked.connect(self._on_header_clicked)
@@ -514,7 +517,7 @@ class ThreeStateSorter(QObject):
         self.apply()
 
     def apply(self):
-        hdr = self.table.horizontalHeader()
+        hdr = self.table.header() if self._is_tree else self.table.horizontalHeader()
         if self.sort_col < 0:
             hdr.setSortIndicatorShown(False)
             if self.on_reset is not None:
@@ -527,15 +530,108 @@ class ThreeStateSorter(QObject):
             self.table.sortItems(self.sort_col, self.sort_dir)
 
     def _restore_default_order(self):
+        if self._is_tree:
+            if self.table.topLevelItemCount() > 0:
+                self.table.sortItems(self.default_col, Qt.SortOrder.AscendingOrder)
+            return
         first_item = self.table.item(0, self.default_col) if self.table.rowCount() > 0 else None
         if first_item is not None and isinstance(first_item.data(Qt.ItemDataRole.UserRole), int):
             self.table.sortItems(self.default_col, Qt.SortOrder.AscendingOrder)
 
 
-def attach_three_state_sorting(table: QTableWidget, default_col: int = 0, on_reset=None) -> ThreeStateSorter:
-    sorter = ThreeStateSorter(table, default_col=default_col, on_reset=on_reset)
-    table._sorter = sorter  # type: ignore[attr-defined]
+def attach_three_state_sorting(view, default_col: int = 0, on_reset=None) -> ThreeStateSorter:
+    sorter = ThreeStateSorter(view, default_col=default_col, on_reset=on_reset)
+    view._sorter = sorter  # type: ignore[attr-defined]
     return sorter
+
+
+class NoOverscrollTreeWidget(QTreeWidget):
+    """QTreeWidget with contained overscroll, parent collapse toggles, and drag-drop."""
+
+    def __init__(self, parent=None, on_item_dropped=None):
+        super().__init__(parent)
+        self._on_item_dropped = on_item_dropped
+        self._drag_src_idx: int = -1
+
+    def drawBranches(self, painter: QPainter, rect: QRect, index):
+        item = self.itemFromIndex(index)
+        if item is None or item.childCount() == 0:
+            return
+        depth = 0
+        cur = item.parent()
+        while cur is not None:
+            depth += 1
+            cur = cur.parent()
+        indent = max(16, self.indentation())
+        own_slot = QRect(rect.left() + depth * indent, rect.top(), indent, rect.height())
+
+        painter.save()
+        text_col = QColor(self.palette().text().color())
+        box_sz = 12
+        bx = own_slot.center().x() - box_sz // 2
+        by = own_slot.center().y() - box_sz // 2
+        box = QRect(bx, by, box_sz, box_sz)
+        painter.setPen(QPen(QColor("#6366f1"), 1))
+        painter.setBrush(QColor(99, 102, 241, 45))
+        painter.drawRoundedRect(box, 2, 2)
+        painter.setPen(QPen(text_col, 1.4))
+        cy = box.center().y()
+        cx = box.center().x()
+        painter.drawLine(bx + 3, cy, bx + box_sz - 3, cy)
+        if not item.isExpanded():
+            painter.drawLine(cx, by + 3, cx, by + box_sz - 3)
+        painter.restore()
+
+    def wheelEvent(self, event):
+        bar = self.verticalScrollBar()
+        if bar.maximum() <= 0:
+            event.ignore()
+            return
+        super().wheelEvent(event)
+        event.accept()
+
+    def startDrag(self, supportedActions):
+        cur = self.currentItem()
+        if cur is not None:
+            val = cur.data(0, Qt.ItemDataRole.UserRole)
+            self._drag_src_idx = val if isinstance(val, int) else -1
+        else:
+            self._drag_src_idx = -1
+        super().startDrag(supportedActions)
+
+    def dragEnterEvent(self, event):
+        if event.source() is self:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if event.source() is self:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        if event.source() is not self or self._drag_src_idx < 0:
+            event.ignore()
+            return
+        src_idx = self._drag_src_idx
+        self._drag_src_idx = -1
+        target_item = self.itemAt(event.position().toPoint())
+        dst_idx: int | None = None
+        if target_item is not None:
+            pos = self.dropIndicatorPosition()
+            if pos == QAbstractItemView.DropIndicatorPosition.OnItem:
+                val = target_item.data(0, Qt.ItemDataRole.UserRole)
+                if isinstance(val, int):
+                    dst_idx = val
+            elif target_item.parent() is not None:
+                val = target_item.parent().data(0, Qt.ItemDataRole.UserRole)
+                if isinstance(val, int):
+                    dst_idx = val
+        event.acceptProposedAction()
+        if self._on_item_dropped is not None:
+            self._on_item_dropped(src_idx, dst_idx)
 
 
 class NoWheelSlider(QSlider):
@@ -544,12 +640,12 @@ class NoWheelSlider(QSlider):
 
 
 def make_slider_spin_control(spin: QAbstractSpinBox, parent=None) -> QWidget:
-    """Wraps a bounded SpinBox/DoubleSpinBox with an optional synced QSlider + readout label."""
+    """Wraps a bounded SpinBox/DoubleSpinBox with an optional synced QSlider + readout badge."""
     box = QWidget(parent)
     box.setProperty("_isSliderGroup", True)
     lay = QHBoxLayout(box)
     lay.setContentsMargins(0, 0, 0, 0)
-    lay.setSpacing(6)
+    lay.setSpacing(8)
 
     is_float = isinstance(spin, QDoubleSpinBox)
     decimals = spin.decimals() if is_float else 0
@@ -564,13 +660,16 @@ def make_slider_spin_control(spin: QAbstractSpinBox, parent=None) -> QWidget:
     slider = NoWheelSlider(Qt.Orientation.Horizontal, box)
     slider.setRange(s_min, max(s_min, s_max))
     slider.setValue(max(s_min, min(s_max, round(spin.value() * scale))))
-    slider.setMinimumWidth(85)
+    slider.setMinimumWidth(90)
+    slider.setToolTip(f"Range: {spin.minimum():.{decimals}f} to {spin.maximum():.{decimals}f}" if is_float else f"Range: {spin.minimum()} to {spin.maximum()}")
 
     lbl = QLabel(f"{spin.value():.{decimals}f}" if is_float else f"{int(spin.value())}", box)
+    lbl.setObjectName("sliderReadout")
     lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-    lbl.setMinimumWidth(42)
+    lbl.setMinimumWidth(52)
 
-    def _on_spin_changed(val):
+    def _sync_from_spin(*_):
+        val = spin.value()
         text = f"{val:.{decimals}f}" if is_float else f"{int(val)}"
         lbl.setText(text)
         target = max(s_min, min(s_max, round(val * scale)))
@@ -586,16 +685,17 @@ def make_slider_spin_control(spin: QAbstractSpinBox, parent=None) -> QWidget:
         text = f"{spin.value():.{decimals}f}" if is_float else f"{int(spin.value())}"
         lbl.setText(text)
 
-    spin.valueChanged.connect(_on_spin_changed)
+    spin.valueChanged.connect(_sync_from_spin)
     slider.valueChanged.connect(_on_slider_changed)
 
-    lay.addWidget(slider, 1)
+    lay.addWidget(slider, 3)
     lay.addWidget(spin, 1)
     lay.addWidget(lbl)
 
     box._slider = slider  # type: ignore[attr-defined]
     box._spin = spin      # type: ignore[attr-defined]
     box._readout = lbl    # type: ignore[attr-defined]
+    box._sync = _sync_from_spin  # type: ignore[attr-defined]
 
     apply_input_mode_to_group(box, get_preferences().get("input_mode", "spinbox"))
     return box
@@ -605,6 +705,9 @@ def apply_input_mode_to_group(group: QWidget, mode: str) -> None:
     slider = getattr(group, "_slider", None)
     spin = getattr(group, "_spin", None)
     lbl = getattr(group, "_readout", None)
+    sync_fn = getattr(group, "_sync", None)
+    if callable(sync_fn):
+        sync_fn()
     if slider is None or spin is None or lbl is None:
         return
     if mode == "slider":
@@ -614,11 +717,23 @@ def apply_input_mode_to_group(group: QWidget, mode: str) -> None:
     elif mode == "both":
         slider.setVisible(True)
         spin.setVisible(True)
+        spin.setMaximumWidth(84)
+        spin.setMinimumWidth(64)
         lbl.setVisible(False)
     else:
         slider.setVisible(False)
+        spin.setMaximumWidth(16777215)
+        spin.setMinimumWidth(0)
         spin.setVisible(True)
         lbl.setVisible(False)
+
+
+def sync_slider_groups(root: QWidget) -> None:
+    for child in root.findChildren(QWidget):
+        if child.property("_isSliderGroup"):
+            sync_fn = getattr(child, "_sync", None)
+            if callable(sync_fn):
+                sync_fn()
 
 
 def apply_input_mode_to_widget(root: QWidget, mode: str) -> None:

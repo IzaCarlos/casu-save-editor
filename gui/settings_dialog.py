@@ -107,9 +107,12 @@ class SettingsDialog(QDialog):
         }
 
     def _on_apply(self):
-        prefs = save_preferences(self.collect_preferences())
+        new_prefs = self.collect_preferences()
+        if new_prefs == self._prefs:
+            return
+        self._prefs = save_preferences(new_prefs)
         if self._on_applied:
-            self._on_applied(prefs)
+            self._on_applied(self._prefs)
 
     def _on_ok(self):
         self._on_apply()

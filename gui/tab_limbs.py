@@ -32,6 +32,7 @@ from gui.widgets import (
     int_spin,
     float_spin,
     make_slider_spin_control,
+    sync_slider_groups,
     NoWheelComboBox,
     NoOverscrollTableWidget,
     enable_smooth_scrolling,
@@ -437,6 +438,7 @@ class LimbsTab(QWidget):
             self.table_custom.setItem(c_idx, 1, QTableWidgetItem(str(val)))
 
         self._is_updating = False
+        sync_slider_groups(self)
 
     def _on_inspector_stat_changed(self):
         if self._is_updating or not self.data:

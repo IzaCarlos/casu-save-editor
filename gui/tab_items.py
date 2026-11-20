@@ -5,6 +5,8 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QTableWidget,
     QTableWidgetItem,
+    QTreeWidgetItem,
+    QAbstractItemView,
     QPushButton,
     QLineEdit,
     QLabel,
@@ -70,11 +72,13 @@ from gui.widgets import (
     NoWheelComboBox,
     NoTrapTableWidget,
     NoOverscrollTableWidget,
+    NoOverscrollTreeWidget,
     enable_smooth_scrolling,
     confirm_dialog,
     int_spin,
     float_spin,
     make_slider_spin_control,
+    sync_slider_groups,
     get_item_icon,
     get_plushie_icon,
     get_item_display_icon,
@@ -161,11 +165,27 @@ class LiquidStackDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class _InventoryTreeItem(QTreeWidgetItem):
+    """Tree row supporting numeric sorting on Idx (0), Weight (4), and Slot (5)."""
+
+    def __lt__(self, other: QTreeWidgetItem) -> bool:
+        tree = self.treeWidget()
+        col = tree.sortColumn() if tree else 0
+        if col in (0, 4, 5):
+            a = self.data(col, Qt.ItemDataRole.UserRole)
+            b = other.data(col, Qt.ItemDataRole.UserRole)
+            if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+                return a < b
+        return self.text(col).lower() < other.text(col).lower()
+
+
 class ItemsTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.data = None
         self._is_updating = False
+        self._nodes_by_idx: dict[int, QTreeWidgetItem] = {}
+        self._collapsed_keys: set[tuple] = set()
         self._init_ui()
 
     def _init_ui(self):
@@ -180,7 +200,7 @@ class ItemsTab(QWidget):
         self.combo_filter_container = NoWheelComboBox()
         self.combo_filter_container.addItem("All Items")
         self.combo_filter_container.currentIndexChanged.connect(self._apply_filter)
-        top_bar.addWidget(self.combo_filter_container, 2)
+        top_bar.addWidget(self.combo_filter_container, 1)
 
         top_bar.addWidget(QLabel("Search:"))
         self.txt_filter = QLineEdit()
@@ -190,8 +210,23 @@ class ItemsTab(QWidget):
         top_bar.addWidget(self.txt_filter, 2)
 
         self.lbl_total_weight = QLabel("0 items | 0.00 / 11.00 u")
-        self.lbl_total_weight.setStyleSheet("font-weight: 600; color: #34d399; padding: 0 8px;")
+        self.lbl_total_weight.setStyleSheet("font-weight: 600; color: #34d399; padding: 0 2px 0 8px;")
         top_bar.addWidget(self.lbl_total_weight)
+
+        self.lbl_weight_help = QLabel("[?]")
+        self.lbl_weight_help.setStyleSheet("font-weight: 700; color: #94a3b8; padding-right: 6px;")
+        self.lbl_weight_help.setCursor(Qt.CursorShape.WhatsThisCursor)
+        self.lbl_weight_help.setToolTip(
+            "Some items may be weighed wrong.\n"
+            "Modded items do not carry weight data in the .sv file (defaulting to 1.0 u),\n"
+            "and modded containers may use custom encumbrance multipliers, so this reading may be inaccurate."
+        )
+        top_bar.addWidget(self.lbl_weight_help)
+
+        main_layout.addLayout(top_bar)
+
+        action_bar = QHBoxLayout()
+        action_bar.setSpacing(8)
 
         self.btn_fix_orphans = QPushButton("Fix Orphaned Items")
         self.btn_fix_orphans.setStyleSheet(
@@ -200,20 +235,30 @@ class ItemsTab(QWidget):
         )
         self.btn_fix_orphans.setVisible(False)
         self.btn_fix_orphans.clicked.connect(self._on_fix_orphans)
-        top_bar.addWidget(self.btn_fix_orphans)
+        action_bar.addWidget(self.btn_fix_orphans)
 
         self.btn_repair_all = QPushButton("Repair, Recharge and Refill All")
         self.btn_repair_all.clicked.connect(self._on_repair_all)
-        top_bar.addWidget(self.btn_repair_all)
+        action_bar.addWidget(self.btn_repair_all)
 
         self.btn_norm_order = QPushButton("Normalize Order")
         self.btn_norm_order.setToolTip("Reorder item indices to match the game's canonical slot and container serialization order")
         self.btn_norm_order.clicked.connect(self._on_normalize_order)
-        top_bar.addWidget(self.btn_norm_order)
+        action_bar.addWidget(self.btn_norm_order)
+
+        self.btn_expand_all = QPushButton("Expand All")
+        self.btn_expand_all.clicked.connect(self._on_expand_all)
+        action_bar.addWidget(self.btn_expand_all)
+
+        self.btn_collapse_all = QPushButton("Collapse All")
+        self.btn_collapse_all.clicked.connect(self._on_collapse_all)
+        action_bar.addWidget(self.btn_collapse_all)
+
+        action_bar.addStretch()
 
         self.btn_dup = QPushButton("Duplicate")
         self.btn_dup.clicked.connect(self._on_duplicate)
-        top_bar.addWidget(self.btn_dup)
+        action_bar.addWidget(self.btn_dup)
 
         self.btn_del = QPushButton("Delete")
         self.btn_del.setStyleSheet(
@@ -221,29 +266,40 @@ class ItemsTab(QWidget):
             "QPushButton:hover { background-color: #dc2626; }"
         )
         self.btn_del.clicked.connect(self._on_delete)
-        top_bar.addWidget(self.btn_del)
+        action_bar.addWidget(self.btn_del)
 
-        main_layout.addLayout(top_bar)
+        main_layout.addLayout(action_bar)
 
         splitter = QSplitter(Qt.Orientation.Vertical)
 
-        self.table = QTableWidget()
+        self.table = NoOverscrollTreeWidget(on_item_dropped=self._on_tree_item_dropped)
         self.table.setColumnCount(9)
         self.table.setIconSize(QSize(20, 20))
-        self.table.setHorizontalHeaderLabels([
+        self.table.setIndentation(22)
+        self.table.setRootIsDecorated(True)
+        self.table.setAlternatingRowColors(True)
+        self.table.setUniformRowHeights(True)
+        self.table.setHeaderLabels([
             "Idx", "Item ID", "Location / Container", "Condition / Liquids / Battery",
             "Weight", "Slot", "Wear Slot", "Label", "Fav"
         ])
-        hdr = self.table.horizontalHeader()
+        hdr = self.table.header()
+        hdr.setStretchLastSection(False)
         for col_i in (0, 1, 4, 5, 6, 7, 8):
             hdr.setSectionResizeMode(col_i, QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(1, 185)
+        self.table.setColumnWidth(0, 74)
+        self.table.setColumnWidth(1, 200)
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.table.verticalHeader().setVisible(False)
+        self.table.itemExpanded.connect(self._on_tree_item_toggled)
+        self.table.itemCollapsed.connect(self._on_tree_item_toggled)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setDragEnabled(True)
+        self.table.setAcceptDrops(True)
+        self.table.setDropIndicatorShown(True)
+        self.table.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_table_context_menu)
         self._item_sorter = attach_three_state_sorting(self.table, default_col=0)
@@ -757,26 +813,26 @@ class ItemsTab(QWidget):
         cond_pct = safe_float(item.get("condition"), 1.0) * 100.0
         return f"{cond_pct:.1f}%", "#e2e8f0", QIcon()
 
-    def _apply_status_cell_data(self, stat_item: QTableWidgetItem, item: dict, comp: dict):
+    def _apply_status_cell_data(self, stat_item: QTreeWidgetItem, item: dict, comp: dict, col: int = 3):
         status_text, status_color, status_icon = self._format_status(item, comp)
-        stat_item.setText(status_text)
-        stat_item.setIcon(status_icon)
-        stat_item.setForeground(QBrush(QColor(status_color)))
+        stat_item.setText(col, status_text)
+        stat_item.setIcon(col, status_icon)
+        stat_item.setForeground(col, QBrush(QColor(status_color)))
         item_id = str(item.get("id") or "")
         if is_liquid_container(item_id, comp):
             lstate = get_liquid_state(item, comp)
             stack = lstate["stack"]
             if stack:
-                stat_item.setData(LIQUID_STACK_ROLE, [(s["liquidId"], s["amount"]) for s in stack])
-                stat_item.setData(LIQUID_CAP_ROLE, lstate["capacity"])
+                stat_item.setData(col, LIQUID_STACK_ROLE, [(s["liquidId"], s["amount"]) for s in stack])
+                stat_item.setData(col, LIQUID_CAP_ROLE, lstate["capacity"])
                 lines = [f"• {s['liquidId']}: {s['amount']:.1f} ml" for s in stack]
                 if lstate["capacity"] > 0:
                     lines.append(f"Total: {lstate['total_amount']:.1f} / {lstate['capacity']:.0f} ml")
-                stat_item.setToolTip("\n".join(lines))
+                stat_item.setToolTip(col, "\n".join(lines))
                 return
-        stat_item.setData(LIQUID_STACK_ROLE, None)
-        stat_item.setData(LIQUID_CAP_ROLE, None)
-        stat_item.setToolTip("")
+        stat_item.setData(col, LIQUID_STACK_ROLE, None)
+        stat_item.setData(col, LIQUID_CAP_ROLE, None)
+        stat_item.setToolTip(col, "")
 
     def _update_encumbrance_badge(
         self,
@@ -795,7 +851,7 @@ class ItemsTab(QWidget):
             color, state = "#facc15", "Near encumbrance limit"
         else:
             color, state = "#34d399", "Normal encumbrance"
-        self.lbl_total_weight.setStyleSheet(f"font-weight: 600; color: {color}; padding: 0 8px;")
+        self.lbl_total_weight.setStyleSheet(f"font-weight: 600; color: {color}; padding: 0 2px 0 8px;")
         tip_lines = [
             f"{state}: {eff_weight:.2f} u effective / {max_enc:.2f} u max",
             f"Raw item sum (before container reductions): {raw_weight:.2f} u",
@@ -805,6 +861,71 @@ class ItemsTab(QWidget):
             tip_lines.append("Note: Modded items/containers without metadata use fallback 1.0 u / 1.0x mult.")
         self.lbl_total_weight.setToolTip("\n".join(tip_lines))
 
+    def _node_collapse_key(self, item: dict) -> tuple:
+        return (str(item.get("id") or ""), safe_int(item.get("slot"), -1), item.get("wearSlot"))
+
+    def _on_tree_item_toggled(self, node: QTreeWidgetItem):
+        if self._is_updating or not self.data:
+            return
+        idx = node.data(0, Qt.ItemDataRole.UserRole)
+        items = self.data.get("items") or []
+        if isinstance(idx, int) and 0 <= idx < len(items):
+            key = self._node_collapse_key(items[idx])
+            if node.isExpanded():
+                self._collapsed_keys.discard(key)
+            else:
+                self._collapsed_keys.add(key)
+
+    def _on_expand_all(self):
+        self._collapsed_keys.clear()
+        self.table.expandAll()
+
+    def _on_collapse_all(self):
+        if self.data:
+            items = self.data.get("items") or []
+            for idx, node in self._nodes_by_idx.items():
+                if node.childCount() > 0 and 0 <= idx < len(items):
+                    self._collapsed_keys.add(self._node_collapse_key(items[idx]))
+        self.table.collapseAll()
+
+    def _on_tree_item_dropped(self, src_idx: int, dst_idx: int | None):
+        if not self.data:
+            return
+        items = self.data.get("items") or []
+        comps = self.data.get("itemComponents") or []
+        if not (0 <= src_idx < len(items)) or src_idx == dst_idx:
+            return
+        hierarchy = analyze_item_hierarchy(items)
+        # Prevent dropping a container into itself or its own descendant
+        if dst_idx is not None and 0 <= dst_idx < len(items):
+            cur = dst_idx
+            seen = set()
+            while cur is not None and cur not in seen:
+                if cur == src_idx:
+                    return
+                seen.add(cur)
+                cur = hierarchy[cur].get("parent_idx") if cur < len(hierarchy) else None
+
+        moved_item = items[src_idx]
+        if dst_idx is not None and 0 <= dst_idx < len(items) and hierarchy[dst_idx].get("is_container"):
+            items[src_idx]["slot"] = items[dst_idx].get("slot", -1)
+            items[src_idx]["wearSlot"] = items[dst_idx].get("wearSlot")
+            if src_idx < dst_idx:
+                it = items.pop(src_idx)
+                cp = comps.pop(src_idx) if src_idx < len(comps) else {}
+                items.insert(dst_idx, it)
+                comps.insert(dst_idx, cp)
+        else:
+            items[src_idx]["slot"] = find_free_slot(items)
+            items[src_idx]["wearSlot"] = None
+
+        normalize_item_indices(self.data)
+        new_row = next((i for i, x in enumerate(self.data.get("items") or []) if x is moved_item), 0)
+        self._update_container_filter_options()
+        self._update_destination_options()
+        self.populate_table()
+        self._select_item_by_index(new_row)
+
     def populate_table(self):
         if not self.data:
             return
@@ -813,6 +934,9 @@ class ItemsTab(QWidget):
         self.table.blockSignals(True)
         self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
+        self.table.clear()
+        self._nodes_by_idx.clear()
+
         items = self.data.get("items") or []
         comps = self.data.get("itemComponents") or []
         hierarchy = analyze_item_hierarchy(items)
@@ -825,11 +949,17 @@ class ItemsTab(QWidget):
             self.btn_fix_orphans.setVisible(False)
 
         eff_weight, raw_weight, has_estimated = calculate_total_encumbrance(self.data)
-        self.table.setRowCount(len(items))
+
+        child_counts: dict[int, int] = {}
+        for h_info in hierarchy:
+            p_idx = h_info.get("parent_idx")
+            if p_idx is not None and not h_info.get("is_orphan"):
+                child_counts[p_idx] = child_counts.get(p_idx, 0) + 1
 
         filter_text = self.txt_filter.text().strip().lower()
         container_filter = self.combo_filter_container.currentText()
-        visible_count = 0
+        is_filtering = bool(filter_text) or (container_filter != "All Items")
+        direct_matches: dict[int, bool] = {}
 
         for row, item in enumerate(items):
             comp = comps[row] if row < len(comps) else {}
@@ -841,7 +971,6 @@ class ItemsTab(QWidget):
             depth = h_info.get("depth", 0)
             is_orphan = h_info.get("is_orphan", False)
             weight = calculate_item_weight(item)
-
             status_text, _, _ = self._format_status(item, comp)
 
             matches_text = not filter_text or (
@@ -850,7 +979,6 @@ class ItemsTab(QWidget):
                 or filter_text in loc_label.lower()
                 or filter_text in status_text.lower()
             )
-
             matches_container = True
             if container_filter == "Held in Hands / Back (Slots 0..)":
                 matches_container = (safe_int(item.get("slot"), -1) >= 0 and depth == 0 and not is_orphan)
@@ -862,102 +990,132 @@ class ItemsTab(QWidget):
                 target = container_filter[7:].split(" (")[0].strip()
                 matches_container = (h_info.get("parent_name") == target and not is_orphan)
 
-            hidden = not (matches_text and matches_container)
-            self.table.setRowHidden(row, hidden)
-            if not hidden:
-                visible_count += 1
+            direct_matches[row] = bool(matches_text and matches_container)
 
-            it_idx = QTableWidgetItem()
-            it_idx.setData(Qt.ItemDataRole.DisplayRole, row)
-            it_idx.setData(Qt.ItemDataRole.UserRole, row)
-            it_idx.setFlags(it_idx.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            node = _InventoryTreeItem()
+            node.setText(0, str(row))
+            node.setData(0, Qt.ItemDataRole.UserRole, row)
             swatch = safe_int(item.get("swatch"), 0, 0, 7)
             if swatch > 0:
                 sr, sg, sb = SWATCH_COLORS[swatch]
-                it_idx.setForeground(QBrush(QColor(sr, sg, sb)))
-                it_idx.setBackground(QBrush(QColor(sr, sg, sb, 36)))
-                it_idx.setToolTip(f"Swatch {SWATCH_NAMES[swatch]}")
-            self.table.setItem(row, 0, it_idx)
+                node.setForeground(0, QBrush(QColor(sr, sg, sb)))
+                node.setBackground(0, QBrush(QColor(sr, sg, sb, 36)))
+                node.setToolTip(0, f"Swatch {SWATCH_NAMES[swatch]}")
 
-            it_id = QTableWidgetItem(item_id)
-            it_id.setFlags(it_id.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            node.setText(1, item_id)
             icon = get_item_display_icon(item, comp)
             if not icon.isNull():
-                it_id.setIcon(icon)
+                node.setIcon(1, icon)
             if is_orphan:
-                it_id.setForeground(QBrush(QColor("#f87171")))
+                node.setForeground(1, QBrush(QColor("#f87171")))
             elif h_info.get("is_container"):
-                it_id.setForeground(QBrush(QColor("#f472b6")))
-            self.table.setItem(row, 1, it_id)
+                node.setForeground(1, QBrush(QColor("#f472b6")))
 
             if is_orphan:
-                loc_item = QTableWidgetItem(loc_label)
-                loc_item.setForeground(QBrush(QColor("#fb923c")))
+                node.setText(2, loc_label)
+                node.setForeground(2, QBrush(QColor("#fb923c")))
             elif depth > 0:
-                loc_item = QTableWidgetItem(f"  -> {loc_label}")
-                loc_item.setForeground(QBrush(QColor("#38bdf8")))
+                p_name = h_info.get("parent_name") or "container"
+                node.setText(2, f"\u251c\u2500 In {p_name}")
+                node.setForeground(2, QBrush(QColor("#38bdf8")))
             else:
-                loc_item = QTableWidgetItem(loc_label)
-                loc_item.setForeground(QBrush(QColor("#facc15")))
-            loc_item.setFlags(loc_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self.table.setItem(row, 2, loc_item)
+                cnt = child_counts.get(row, 0)
+                node.setText(2, f"{loc_label} ({cnt} items)" if cnt > 0 else loc_label)
+                node.setForeground(2, QBrush(QColor("#facc15")))
 
-            stat_item = QTableWidgetItem()
-            stat_item.setFlags(stat_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self._apply_status_cell_data(stat_item, item, comp)
-            self.table.setItem(row, 3, stat_item)
+            self._apply_status_cell_data(node, item, comp, col=3)
 
-            w_item = QTableWidgetItem(f"{weight:.2f} u")
-            w_item.setFlags(w_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self.table.setItem(row, 4, w_item)
+            node.setText(4, f"{weight:.2f} u")
+            node.setData(4, Qt.ItemDataRole.UserRole, float(weight))
 
-            slot_item = QTableWidgetItem(str(safe_int(item.get("slot"), 0)))
-            slot_item.setFlags(slot_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self.table.setItem(row, 5, slot_item)
+            slot_num = safe_int(item.get("slot"), 0)
+            node.setText(5, str(slot_num))
+            node.setData(5, Qt.ItemDataRole.UserRole, slot_num)
 
             wear = item.get("wearSlot")
-            wear_item = QTableWidgetItem(str(wear) if wear else "N/a")
-            wear_item.setFlags(wear_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            node.setText(6, str(wear) if wear else "N/a")
             if not wear:
-                wear_item.setForeground(QBrush(QColor("#64748b")))
-            self.table.setItem(row, 6, wear_item)
+                node.setForeground(6, QBrush(QColor("#64748b")))
 
-            lbl_item = QTableWidgetItem(label if label else "[N/a]")
-            lbl_item.setFlags(lbl_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            node.setText(7, label if label else "[N/a]")
             if not label:
-                lbl_item.setForeground(QBrush(QColor("#64748b")))
-            self.table.setItem(row, 7, lbl_item)
+                node.setForeground(7, QBrush(QColor("#64748b")))
 
-            fav_item = QTableWidgetItem("Yes" if safe_bool(item.get("favourited")) else "No")
-            fav_item.setFlags(fav_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self.table.setItem(row, 8, fav_item)
+            node.setText(8, "Yes" if safe_bool(item.get("favourited")) else "No")
+            self._nodes_by_idx[row] = node
+
+        # Attach child nodes cleanly under parent containers
+        for row, node in self._nodes_by_idx.items():
+            h_info = hierarchy[row] if row < len(hierarchy) else {}
+            p_idx = h_info.get("parent_idx")
+            if p_idx is not None and not h_info.get("is_orphan") and p_idx in self._nodes_by_idx and p_idx != row:
+                self._nodes_by_idx[p_idx].addChild(node)
+            else:
+                self.table.addTopLevelItem(node)
+
+        # Apply visibility (show ancestors if a nested child matches) & preserve expand/collapse state
+        visible_count = 0
+
+        def _apply_node_visibility(node: QTreeWidgetItem, idx: int) -> bool:
+            nonlocal visible_count
+            child_vis = False
+            for c_i in range(node.childCount()):
+                ch = node.child(c_i)
+                ch_idx = ch.data(0, Qt.ItemDataRole.UserRole)
+                if _apply_node_visibility(ch, ch_idx):
+                    child_vis = True
+            mine = direct_matches.get(idx, True)
+            if mine:
+                visible_count += 1
+            vis = mine or child_vis
+            node.setHidden(not vis)
+            if node.childCount() > 0:
+                if is_filtering and child_vis:
+                    node.setExpanded(True)
+                else:
+                    it = items[idx] if 0 <= idx < len(items) else {}
+                    node.setExpanded(self._node_collapse_key(it) not in self._collapsed_keys)
+            return vis
+
+        for t_i in range(self.table.topLevelItemCount()):
+            top_node = self.table.topLevelItem(t_i)
+            _apply_node_visibility(top_node, top_node.data(0, Qt.ItemDataRole.UserRole))
+
+        # Use └─ (U+2514 U+2500) on the last visible child inside each bag, ├─ (U+251C U+2500) on others
+        for idx, p_node in self._nodes_by_idx.items():
+            vis_children = [p_node.child(c_i) for c_i in range(p_node.childCount()) if not p_node.child(c_i).isHidden()]
+            for c_pos, ch in enumerate(vis_children):
+                ch_idx = ch.data(0, Qt.ItemDataRole.UserRole)
+                h_info = hierarchy[ch_idx] if isinstance(ch_idx, int) and ch_idx < len(hierarchy) else {}
+                p_name = h_info.get("parent_name") or "container"
+                prefix = "\u2514\u2500" if c_pos == len(vis_children) - 1 else "\u251c\u2500"
+                ch.setText(2, f"{prefix} In {p_name}")
 
         self._update_encumbrance_badge(eff_weight, raw_weight, has_estimated, len(items), visible_count)
 
         self._item_sorter.apply()
         for col_i in (0, 4, 5, 6, 8):
             self.table.resizeColumnToContents(col_i)
+        self.table.setColumnWidth(0, max(76, self.table.columnWidth(0) + 6))
         self.table.setUpdatesEnabled(True)
         self.table.blockSignals(False)
         self._is_updating = False
 
     def _selected_item_index(self) -> int:
-        row = self.table.currentRow()
-        if row < 0:
+        node = self.table.currentItem()
+        if node is None:
             return -1
-        it_idx = self.table.item(row, 0)
-        if it_idx is not None:
-            val = it_idx.data(Qt.ItemDataRole.UserRole)
-            if isinstance(val, int):
-                return val
-        return row
+        val = node.data(0, Qt.ItemDataRole.UserRole)
+        return val if isinstance(val, int) else -1
 
-    def _visual_row_for_index(self, item_idx: int) -> int:
-        for r in range(self.table.rowCount()):
-            it = self.table.item(r, 0)
-            if it is not None and it.data(Qt.ItemDataRole.UserRole) == item_idx:
-                return r
-        return item_idx
+    def _select_item_by_index(self, item_idx: int):
+        node = self._nodes_by_idx.get(item_idx)
+        if node is not None:
+            p = node.parent()
+            while p is not None:
+                p.setExpanded(True)
+                p = p.parent()
+            self.table.setCurrentItem(node)
 
     def _update_single_row_display(self, row: int):
         items = self.data.get("items") or []
@@ -965,23 +1123,17 @@ class ItemsTab(QWidget):
         if not (0 <= row < len(items)):
             return
 
-        v_row = self._visual_row_for_index(row)
+        node = self._nodes_by_idx.get(row)
         item = items[row]
         comp = comps[row] if row < len(comps) else {}
 
-        it_id = self.table.item(v_row, 1)
-        if it_id:
+        if node is not None:
             icon = get_item_display_icon(item, comp)
-            it_id.setIcon(icon if not icon.isNull() else QIcon())
-
-        stat_item = self.table.item(v_row, 3)
-        if stat_item:
-            self._apply_status_cell_data(stat_item, item, comp)
-
-        weight = calculate_item_weight(item)
-        w_item = self.table.item(v_row, 4)
-        if w_item:
-            w_item.setText(f"{weight:.2f} u")
+            node.setIcon(1, icon if not icon.isNull() else QIcon())
+            self._apply_status_cell_data(node, item, comp, col=3)
+            weight = calculate_item_weight(item)
+            node.setText(4, f"{weight:.2f} u")
+            node.setData(4, Qt.ItemDataRole.UserRole, float(weight))
 
         eff_weight, raw_weight, has_estimated = calculate_total_encumbrance(self.data)
         self._update_encumbrance_badge(eff_weight, raw_weight, has_estimated, len(items))
@@ -992,10 +1144,13 @@ class ItemsTab(QWidget):
     def _on_table_context_menu(self, pos):
         if not self.data:
             return
-        row = self.table.rowAt(pos.y())
-        if row < 0:
+        clicked_node = self.table.itemAt(pos)
+        if clicked_node is None:
             return
-        self.table.selectRow(row)
+        self.table.setCurrentItem(clicked_node)
+        row = clicked_node.data(0, Qt.ItemDataRole.UserRole)
+        if not isinstance(row, int):
+            return
 
         menu = QMenu(self)
         act_repair = menu.addAction("Repair / Refill / Recharge")
@@ -1015,7 +1170,7 @@ class ItemsTab(QWidget):
             if 0 <= row < len(items):
                 items[row]["favourited"] = not safe_bool(items[row].get("favourited"))
                 self.populate_table()
-                self.table.selectRow(row)
+                self._select_item_by_index(row)
         elif chosen == act_slot0:
             items = self.data.get("items") or []
             if 0 <= row < len(items):
@@ -1024,7 +1179,7 @@ class ItemsTab(QWidget):
                 self._update_container_filter_options()
                 self._update_destination_options()
                 self.populate_table()
-                self.table.selectRow(row)
+                self._select_item_by_index(row)
         elif chosen == act_del:
             self._on_delete()
 
@@ -1227,6 +1382,7 @@ class ItemsTab(QWidget):
 
         self._populate_inspector_components(comp, is_vanilla=(item_id in ITEM_METADATA))
         self._is_updating = False
+        sync_slider_groups(self)
 
     def _populate_inspector_components(self, comp: dict, is_vanilla: bool = False):
         self.table_components.blockSignals(True)
@@ -1637,10 +1793,10 @@ class ItemsTab(QWidget):
         if 0 <= row < len(items):
             lbl = self.txt_ins_label.text().strip()
             items[row]["label"] = lbl
-            item_tbl = self.table.item(self._visual_row_for_index(row), 7)
-            if item_tbl:
-                item_tbl.setText(lbl if lbl else "[N/a]")
-                item_tbl.setForeground(QBrush(QColor("#e2e8f0" if lbl else "#64748b")))
+            node = self._nodes_by_idx.get(row)
+            if node is not None:
+                node.setText(7, lbl if lbl else "[N/a]")
+                node.setForeground(7, QBrush(QColor("#e2e8f0" if lbl else "#64748b")))
 
     def _on_ins_swatch_changed(self):
         if self._is_updating or not self.data:
@@ -1650,17 +1806,17 @@ class ItemsTab(QWidget):
         if 0 <= row < len(items):
             swatch = self.combo_ins_swatch.currentIndex()
             items[row]["swatch"] = swatch
-            it_idx = self.table.item(self._visual_row_for_index(row), 0)
-            if it_idx:
+            node = self._nodes_by_idx.get(row)
+            if node is not None:
                 if swatch > 0:
                     sr, sg, sb = SWATCH_COLORS[swatch]
-                    it_idx.setForeground(QBrush(QColor(sr, sg, sb)))
-                    it_idx.setBackground(QBrush(QColor(sr, sg, sb, 36)))
-                    it_idx.setToolTip(f"Swatch {SWATCH_NAMES[swatch]}")
+                    node.setForeground(0, QBrush(QColor(sr, sg, sb)))
+                    node.setBackground(0, QBrush(QColor(sr, sg, sb, 36)))
+                    node.setToolTip(0, f"Swatch {SWATCH_NAMES[swatch]}")
                 else:
-                    it_idx.setForeground(QBrush())
-                    it_idx.setBackground(QBrush())
-                    it_idx.setToolTip("")
+                    node.setForeground(0, QBrush())
+                    node.setBackground(0, QBrush())
+                    node.setToolTip(0, "")
 
     def _on_ins_fav_edited(self):
         if self._is_updating or not self.data:
@@ -1670,9 +1826,9 @@ class ItemsTab(QWidget):
         if 0 <= row < len(items):
             fav = self.chk_ins_fav.isChecked()
             items[row]["favourited"] = fav
-            item_tbl = self.table.item(self._visual_row_for_index(row), 8)
-            if item_tbl:
-                item_tbl.setText("Yes" if fav else "No")
+            node = self._nodes_by_idx.get(row)
+            if node is not None:
+                node.setText(8, "Yes" if fav else "No")
 
     def _on_ins_container_toggled(self):
         if self._is_updating or not self.data:
@@ -1696,7 +1852,7 @@ class ItemsTab(QWidget):
         self._update_container_filter_options()
         self._update_destination_options()
         self.populate_table()
-        self.table.setCurrentCell(self._visual_row_for_index(row), 1)
+        self._select_item_by_index(row)
 
     def _on_ins_dest_changed(self):
         if self._is_updating or not self.data:
@@ -1728,7 +1884,7 @@ class ItemsTab(QWidget):
             self._update_container_filter_options()
             self._update_destination_options()
             self.populate_table()
-            self.table.setCurrentCell(self._visual_row_for_index(new_row), 1)
+            self._select_item_by_index(new_row)
 
     # --- Spawn Item Liquid Stack Helpers ---
 

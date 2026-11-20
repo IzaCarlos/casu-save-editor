@@ -122,25 +122,38 @@ QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
     border: none;
     background: transparent;
 }
+QSlider {
+    min-height: 24px;
+    background: transparent;
+}
 QSlider::groove:horizontal {
-    height: 6px;
-    background: #262938;
-    border-radius: 3px;
+    height: 4px;
+    background: #2b3044;
+    border-radius: 2px;
 }
 QSlider::sub-page:horizontal {
-    background: #4f46e5;
-    border-radius: 3px;
+    background: #6366f1;
+    border-radius: 2px;
 }
 QSlider::handle:horizontal {
     background: #818cf8;
-    border: 1px solid #c7d2fe;
+    border: 2px solid #1c1f2e;
     width: 14px;
     height: 14px;
-    margin: -4px 0;
-    border-radius: 7px;
+    margin: -6px 0;
+    border-radius: 8px;
 }
 QSlider::handle:horizontal:hover {
     background: #a5b4fc;
+    border-color: #312e81;
+}
+QLabel#sliderReadout {
+    background-color: #1c1f2e;
+    color: #f8fafc;
+    border: 1px solid #32364d;
+    border-radius: 5px;
+    padding: 3px 6px;
+    font-weight: 600;
 }
 QCheckBox {
     spacing: 8px;
@@ -194,7 +207,7 @@ QListView#completerPopup::item:selected, QComboBox QAbstractItemView::item:selec
     background-color: #31354d;
     color: #ffffff;
 }
-QTableWidget, QListWidget {
+QTableWidget, QTreeWidget, QListWidget {
     background-color: #151722;
     alternate-background-color: #191c28;
     gridline-color: #262938;
@@ -202,6 +215,15 @@ QTableWidget, QListWidget {
     border-radius: 6px;
     selection-background-color: #373d5c;
     selection-color: #ffffff;
+    outline: none;
+}
+QTreeWidget::item {
+    padding: 3px 4px;
+    border-bottom: 1px solid #1e2130;
+}
+QTreeWidget::item:selected {
+    background-color: #373d5c;
+    color: #ffffff;
 }
 QHeaderView::section {
     background-color: #1c1f2e;
@@ -397,25 +419,37 @@ QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
     border: none;
     background: transparent;
 }
+QSlider {
+    min-height: 24px;
+    background: transparent;
+}
 QSlider::groove:horizontal {
-    height: 6px;
+    height: 4px;
     background: #cbd5e1;
-    border-radius: 3px;
+    border-radius: 2px;
 }
 QSlider::sub-page:horizontal {
     background: #4f46e5;
-    border-radius: 3px;
+    border-radius: 2px;
 }
 QSlider::handle:horizontal {
     background: #4f46e5;
-    border: 1px solid #ffffff;
+    border: 2px solid #ffffff;
     width: 14px;
     height: 14px;
-    margin: -4px 0;
-    border-radius: 7px;
+    margin: -6px 0;
+    border-radius: 8px;
 }
 QSlider::handle:horizontal:hover {
     background: #6366f1;
+}
+QLabel#sliderReadout {
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #94a3b8;
+    border-radius: 5px;
+    padding: 3px 6px;
+    font-weight: 600;
 }
 QCheckBox {
     spacing: 8px;
@@ -470,7 +504,7 @@ QListView#completerPopup::item:selected, QComboBox QAbstractItemView::item:selec
     background-color: #e0e7ff;
     color: #1e1b4b;
 }
-QTableWidget, QListWidget {
+QTableWidget, QTreeWidget, QListWidget {
     background-color: #ffffff;
     alternate-background-color: #f8fafc;
     gridline-color: #e2e8f0;
@@ -478,6 +512,15 @@ QTableWidget, QListWidget {
     border-radius: 6px;
     selection-background-color: #e0e7ff;
     selection-color: #1e1b4b;
+    outline: none;
+}
+QTreeWidget::item {
+    padding: 3px 4px;
+    border-bottom: 1px solid #e2e8f0;
+}
+QTreeWidget::item:selected {
+    background-color: #e0e7ff;
+    color: #1e1b4b;
 }
 QHeaderView::section {
     background-color: #e2e8f0;

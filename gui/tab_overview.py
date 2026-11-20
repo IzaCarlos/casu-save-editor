@@ -13,7 +13,14 @@ from PyQt6.QtWidgets import (
 from core.constants import safe_int, safe_float, safe_bool
 from core.modifier import unmark_cheated, full_heal_everything, clear_toxins_and_rads
 from core.item_meta import PAINKILLERS_COMP_KEY
-from gui.widgets import int_spin, float_spin, make_slider_spin_control, NoWheelComboBox, enable_smooth_scrolling
+from gui.widgets import (
+    int_spin,
+    float_spin,
+    make_slider_spin_control,
+    sync_slider_groups,
+    NoWheelComboBox,
+    enable_smooth_scrolling,
+)
 
 
 def _setup_two_col_grid(grid: QGridLayout) -> None:
@@ -150,12 +157,12 @@ class OverviewTab(QWidget):
         self.spin_vessel_size = self._add_stat(vitals_grid, "Blood Vessel Size:", 2, 2, 0.0, 5.0)
         self.spin_consciousness = self._add_stat(vitals_grid, "Consciousness:", 3, 0, 0.0, 100.0)
         self.spin_brain_health = self._add_stat(vitals_grid, "Brain Health:", 3, 2, 0.0, 100.0)
-        self.spin_hunger = self._add_stat(vitals_grid, "Hunger:", 4, 0, 0.0, 200.0)
-        self.spin_thirst = self._add_stat(vitals_grid, "Thirst:", 4, 2, 0.0, 200.0)
+        self.spin_hunger = self._add_stat(vitals_grid, "Hunger:", 4, 0, -50.0, 200.0)
+        self.spin_thirst = self._add_stat(vitals_grid, "Thirst:", 4, 2, -50.0, 250.0)
         self.spin_stamina = self._add_stat(vitals_grid, "Stamina:", 5, 0, 0.0, 200.0)
         self.spin_energy = self._add_stat(vitals_grid, "Energy:", 5, 2, 0.0, 200.0)
         self.spin_temp = self._add_stat(vitals_grid, "Body Temp (C):", 6, 0, 0.0, 50.0)
-        self.spin_happiness = self._add_stat(vitals_grid, "Happiness:", 6, 2, -100.0, 100.0)
+        self.spin_happiness = self._add_stat(vitals_grid, "Happiness:", 6, 2, -160.0, 160.0)
 
         layout.addWidget(vitals_box)
 
@@ -187,7 +194,7 @@ class OverviewTab(QWidget):
         self.spin_hearing_loss = self._add_stat(cond_grid, "Hearing Loss:", 2, 2, 0.0, 100.0)
         self.spin_adrenaline = self._add_stat(cond_grid, "Adrenaline:", 3, 0, 0.0, 100.0)
         self.spin_cur_adrenaline = self._add_stat(cond_grid, "Current Adrenaline:", 3, 2, 0.0, 100.0)
-        self.spin_blood_visc = self._add_stat(cond_grid, "Blood Viscosity:", 4, 0, 0.0, 100.0)
+        self.spin_blood_visc = self._add_stat(cond_grid, "Blood Viscosity:", 4, 0, -100.0, 100.0)
         self.spin_fib_prog = self._add_stat(cond_grid, "Fibrillation Progress:", 4, 2, 0.0, 100.0)
         self.spin_stroke = self._add_stat(cond_grid, "Stroke Amount:", 5, 0, 0.0, 100.0)
         self.spin_braingrow = self._add_stat(cond_grid, "Brain Grow Sickness:", 5, 2, 0.0, 100.0)
@@ -248,6 +255,17 @@ class OverviewTab(QWidget):
         grid.addWidget(make_slider_spin_control(spin), row, col + 1)
         return spin
 
+    def _snapshot_ui_values(self) -> dict:
+        from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox
+        snap = {}
+        for w in self.findChildren(QAbstractSpinBox):
+            snap[id(w)] = w.value()
+        for w in self.findChildren(QCheckBox):
+            snap[id(w)] = w.isChecked()
+        for w in self.findChildren(QComboBox):
+            snap[id(w)] = w.currentIndex()
+        return snap
+
     def load_data(self, data: dict):
         from PyQt6.QtWidgets import QAbstractSpinBox, QComboBox
         self.data = data
@@ -260,6 +278,8 @@ class OverviewTab(QWidget):
         finally:
             for w in inputs:
                 w.blockSignals(False)
+        sync_slider_groups(self)
+        self._loaded_ui_snapshot = self._snapshot_ui_values()
         self._dirty = False
 
     def _populate_fields(self, data: dict, body: dict):
@@ -287,12 +307,12 @@ class OverviewTab(QWidget):
         self.spin_vessel_size.setValue(safe_float(body.get("bloodVesselSize"), 1.0, 0.0, 5.0))
         self.spin_consciousness.setValue(safe_float(body.get("consciousness"), 100.0, 0.0, 100.0))
         self.spin_brain_health.setValue(safe_float(body.get("brainHealth"), 100.0, 0.0, 100.0))
-        self.spin_hunger.setValue(safe_float(body.get("hunger"), 100.0, 0.0, 200.0))
-        self.spin_thirst.setValue(safe_float(body.get("thirst"), 100.0, 0.0, 200.0))
+        self.spin_hunger.setValue(safe_float(body.get("hunger"), 100.0, -50.0, 200.0))
+        self.spin_thirst.setValue(safe_float(body.get("thirst"), 100.0, -50.0, 250.0))
         self.spin_stamina.setValue(safe_float(body.get("stamina"), 100.0, 0.0, 200.0))
         self.spin_energy.setValue(safe_float(body.get("energy"), 100.0, 0.0, 200.0))
         self.spin_temp.setValue(safe_float(body.get("temperature"), 36.6, 0.0, 50.0))
-        self.spin_happiness.setValue(safe_float(body.get("happiness"), 100.0, -100.0, 100.0))
+        self.spin_happiness.setValue(safe_float(body.get("happiness"), 100.0, -160.0, 160.0))
 
         self.chk_disfigured.setChecked(safe_bool(body.get("disfigured"), False))
         self.chk_eye_gone.setChecked(safe_bool(body.get("eyeGone"), False))
@@ -306,7 +326,7 @@ class OverviewTab(QWidget):
         self.spin_hearing_loss.setValue(safe_float(body.get("hearingLoss"), 0.0, 0.0, 100.0))
         self.spin_adrenaline.setValue(safe_float(body.get("adrenaline"), 0.0, 0.0, 100.0))
         self.spin_cur_adrenaline.setValue(safe_float(body.get("curAdrenaline"), 0.0, 0.0, 100.0))
-        self.spin_blood_visc.setValue(safe_float(body.get("bloodViscosity"), 0.0, 0.0, 100.0))
+        self.spin_blood_visc.setValue(safe_float(body.get("bloodViscosity"), 0.0, -100.0, 100.0))
         self.spin_fib_prog.setValue(safe_float(body.get("fibrillationProgress"), 0.0, 0.0, 100.0))
         self.spin_stroke.setValue(safe_float(body.get("strokeAmount"), 0.0, 0.0, 100.0))
         self.spin_braingrow.setValue(safe_float(body.get("brainGrowSickness"), 0.0, 0.0, 100.0))
@@ -335,67 +355,87 @@ class OverviewTab(QWidget):
     def apply_data(self, force: bool = False):
         if not self.data or (not force and not self._dirty):
             return
-        data = self.data
-        data["cheatedSave"] = self.chk_cheated.isChecked()
-        data["isMercRun"] = self.chk_merc.isChecked()
-        data["biome"] = self.spin_biome.value()
-        data["endlessLoops"] = self.spin_loops.value()
-        data["totalTraveled"] = self.spin_traveled.value()
-        data["runTime"] = self.spin_runtime.value()
-        data["caloriesConsumed"] = self.spin_calories.value()
+        loaded = getattr(self, "_loaded_ui_snapshot", {})
+        if not force and loaded and self._snapshot_ui_values() == loaded:
+            self._dirty = False
+            return
 
-        data["cId"] = self.spin_cid.value()
-        data["character"] = self.combo_char_type.currentIndex()
-        data["cAge"] = self.spin_cage.value()
-        data["cHeight"] = self.spin_cheight.value()
+        def _changed(w) -> bool:
+            if force or not loaded or id(w) not in loaded:
+                return True
+            if hasattr(w, "value"):
+                return w.value() != loaded[id(w)]
+            if hasattr(w, "isChecked"):
+                return w.isChecked() != loaded[id(w)]
+            return w.currentIndex() != loaded[id(w)]
+
+        data = self.data
+        top_fields = [
+            ("cheatedSave", self.chk_cheated, lambda w: w.isChecked()),
+            ("isMercRun", self.chk_merc, lambda w: w.isChecked()),
+            ("biome", self.spin_biome, lambda w: w.value()),
+            ("endlessLoops", self.spin_loops, lambda w: w.value()),
+            ("totalTraveled", self.spin_traveled, lambda w: w.value()),
+            ("runTime", self.spin_runtime, lambda w: w.value()),
+            ("caloriesConsumed", self.spin_calories, lambda w: w.value()),
+            ("cId", self.spin_cid, lambda w: w.value()),
+            ("character", self.combo_char_type, lambda w: w.currentIndex()),
+            ("cAge", self.spin_cage, lambda w: w.value()),
+            ("cHeight", self.spin_cheight, lambda w: w.value()),
+        ]
+        for k, w, getter in top_fields:
+            if _changed(w):
+                data[k] = getter(w)
 
         body = data.setdefault("body", {})
-        body["bloodVolume"] = self.spin_blood_vol.value()
-        body["bloodOxygen"] = self.spin_blood_oxy.value()
-        body["heartRate"] = self.spin_heart_rate.value()
-        body["respiratoryRate"] = self.spin_resp_rate.value()
-        body["bloodPressure"] = self.spin_blood_press.value()
-        body["bloodVesselSize"] = self.spin_vessel_size.value()
-        body["consciousness"] = self.spin_consciousness.value()
-        body["brainHealth"] = self.spin_brain_health.value()
-        body["hunger"] = self.spin_hunger.value()
-        body["thirst"] = self.spin_thirst.value()
-        body["stamina"] = self.spin_stamina.value()
-        body["energy"] = self.spin_energy.value()
-        body["temperature"] = self.spin_temp.value()
-        body["happiness"] = self.spin_happiness.value()
+        body_fields = [
+            ("bloodVolume", self.spin_blood_vol, lambda w: w.value()),
+            ("bloodOxygen", self.spin_blood_oxy, lambda w: w.value()),
+            ("heartRate", self.spin_heart_rate, lambda w: w.value()),
+            ("respiratoryRate", self.spin_resp_rate, lambda w: w.value()),
+            ("bloodPressure", self.spin_blood_press, lambda w: w.value()),
+            ("bloodVesselSize", self.spin_vessel_size, lambda w: w.value()),
+            ("consciousness", self.spin_consciousness, lambda w: w.value()),
+            ("brainHealth", self.spin_brain_health, lambda w: w.value()),
+            ("hunger", self.spin_hunger, lambda w: w.value()),
+            ("thirst", self.spin_thirst, lambda w: w.value()),
+            ("stamina", self.spin_stamina, lambda w: w.value()),
+            ("energy", self.spin_energy, lambda w: w.value()),
+            ("temperature", self.spin_temp, lambda w: w.value()),
+            ("happiness", self.spin_happiness, lambda w: w.value()),
+            ("disfigured", self.chk_disfigured, lambda w: w.isChecked()),
+            ("eyeGone", self.chk_eye_gone, lambda w: w.isChecked()),
+            ("bothEyesGone", self.chk_both_eyes_gone, lambda w: w.isChecked()),
+            ("hasPulmonaryEmbolism", self.chk_embolism, lambda w: w.isChecked()),
+            ("fibrillationForced", self.chk_fib_forced, lambda w: w.isChecked()),
+            ("shock", self.spin_shock, lambda w: w.value()),
+            ("painShock", self.spin_pain_shock, lambda w: w.value()),
+            ("traumaAmount", self.spin_trauma, lambda w: w.value()),
+            ("hearingLoss", self.spin_hearing_loss, lambda w: w.value()),
+            ("adrenaline", self.spin_adrenaline, lambda w: w.value()),
+            ("curAdrenaline", self.spin_cur_adrenaline, lambda w: w.value()),
+            ("bloodViscosity", self.spin_blood_visc, lambda w: w.value()),
+            ("fibrillationProgress", self.spin_fib_prog, lambda w: w.value()),
+            ("strokeAmount", self.spin_stroke, lambda w: w.value()),
+            ("brainGrowSickness", self.spin_braingrow, lambda w: w.value()),
+            ("wetness", self.spin_wetness, lambda w: w.value()),
+            ("snowAmount", self.spin_snow, lambda w: w.value()),
+            ("dirtyness", self.spin_dirtyness, lambda w: w.value()),
+            ("radiationSickness", self.spin_radiation, lambda w: w.value()),
+            ("venomTotal", self.spin_venom_total, lambda w: w.value()),
+            ("venomCurrent", self.spin_venom_curr, lambda w: w.value()),
+            ("sicknessAmount", self.spin_sickness, lambda w: w.value()),
+            ("internalBleeding", self.spin_internal_bleed, lambda w: w.value()),
+            ("hemothorax", self.spin_hemothorax, lambda w: w.value()),
+            ("septicShock", self.spin_septic, lambda w: w.value()),
+        ]
+        for k, w, getter in body_fields:
+            if _changed(w):
+                body[k] = getter(w)
 
-        body["disfigured"] = self.chk_disfigured.isChecked()
-        body["eyeGone"] = self.chk_eye_gone.isChecked()
-        body["bothEyesGone"] = self.chk_both_eyes_gone.isChecked()
-        body["hasPulmonaryEmbolism"] = self.chk_embolism.isChecked()
-        body["fibrillationForced"] = self.chk_fib_forced.isChecked()
-
-        body["shock"] = self.spin_shock.value()
-        body["painShock"] = self.spin_pain_shock.value()
-        body["traumaAmount"] = self.spin_trauma.value()
-        body["hearingLoss"] = self.spin_hearing_loss.value()
-        body["adrenaline"] = self.spin_adrenaline.value()
-        body["curAdrenaline"] = self.spin_cur_adrenaline.value()
-        body["bloodViscosity"] = self.spin_blood_visc.value()
-        body["fibrillationProgress"] = self.spin_fib_prog.value()
-        body["strokeAmount"] = self.spin_stroke.value()
-        body["brainGrowSickness"] = self.spin_braingrow.value()
-        body["wetness"] = self.spin_wetness.value()
-        body["snowAmount"] = self.spin_snow.value()
-        body["dirtyness"] = self.spin_dirtyness.value()
-
-        body["radiationSickness"] = self.spin_radiation.value()
-        body["venomTotal"] = self.spin_venom_total.value()
-        body["venomCurrent"] = self.spin_venom_curr.value()
-        body["sicknessAmount"] = self.spin_sickness.value()
-        body["internalBleeding"] = self.spin_internal_bleed.value()
-        body["hemothorax"] = self.spin_hemothorax.value()
-        body["septicShock"] = self.spin_septic.value()
-
-        op_amt = self.spin_opiate.value()
-        op_tol = self.spin_opiate_tol.value()
-        if op_amt > 0.0 or op_tol > 0.0:
+        if _changed(self.spin_opiate) or _changed(self.spin_opiate_tol):
+            op_amt = self.spin_opiate.value()
+            op_tol = self.spin_opiate_tol.value()
             body_comps = data.setdefault("bodyComponents", {})
             pk = body_comps.setdefault(PAINKILLERS_COMP_KEY, {})
             pk["opiateAmount"] = op_amt
@@ -403,10 +443,11 @@ class OverviewTab(QWidget):
             pk["opiateReception"] = op_amt - op_tol
             pk["actualOpiateReception"] = op_amt - op_tol
 
-        skills = body.setdefault("skills", {})
-        skills["STR"] = self.spin_str.value()
-        skills["RES"] = self.spin_res.value()
-        skills["INT"] = self.spin_int.value()
+        if _changed(self.spin_str) or _changed(self.spin_res) or _changed(self.spin_int):
+            skills = body.setdefault("skills", {})
+            skills["STR"] = self.spin_str.value()
+            skills["RES"] = self.spin_res.value()
+            skills["INT"] = self.spin_int.value()
 
     def _on_full_heal(self):
         if not self.data:

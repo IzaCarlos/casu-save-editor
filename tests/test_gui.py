@@ -69,29 +69,32 @@ def test_items_tab_hierarchy_and_liquids(qapp):
     win.current_path = "test.sv"
     win.tab_items.load_data(data)
 
-    assert win.tab_items.table.rowCount() == 3
+    # Hierarchical tree: bigpack and combatpen at root, LRD nested under bigpack
+    assert win.tab_items.table.topLevelItemCount() == 2
+    assert len(win.tab_items._nodes_by_idx) == 3
+    pack_node = win.tab_items._nodes_by_idx[0]
+    lrd_node = win.tab_items._nodes_by_idx[1]
+    pen_node = win.tab_items._nodes_by_idx[2]
+    assert lrd_node.parent() is pack_node
 
-    # Row 1 is LRD inside bigpack
-    item_loc = win.tab_items.table.item(1, 2).text()
-    assert "Inside bigpack (back)" in item_loc
+    # Node 1 is LRD inside bigpack (Unicode box-drawing prefix U+2514 U+2500)
+    assert "\u2514\u2500 In bigpack" in lrd_node.text(2)
 
     # LRD status should show Liquid: EMPTY
-    item_stat = win.tab_items.table.item(1, 3).text()
-    assert "Liquid: EMPTY" in item_stat
+    assert "Liquid: EMPTY" in lrd_node.text(3)
 
-    # Row 2 is combatpen with 3 liquids
-    pen_stat = win.tab_items.table.item(2, 3).text()
-    assert "Liquid [3]" in pen_stat
-    assert "highgradestimulant" in pen_stat
+    # Node 2 is combatpen with 3 liquids
+    assert "Liquid [3]" in pen_node.text(3)
+    assert "highgradestimulant" in pen_node.text(3)
 
-    # Select LRD row
-    win.tab_items.table.setCurrentCell(1, 1)
+    # Select LRD node
+    win.tab_items._select_item_by_index(1)
     win.tab_items._on_table_selection_changed()
     assert not win.tab_items.frame_ins_liquid.isHidden()
 
     # Click refill
     win.tab_items._on_ins_refill_default()
-    new_stat = win.tab_items.table.item(1, 3).text()
+    new_stat = win.tab_items._nodes_by_idx[1].text(3)
     assert "Liquid: lrdserum (75.0 / 75 ml)" in new_stat
 
 
@@ -113,7 +116,7 @@ def test_inspector_shows_only_relevant_editor(qapp):
 
     # nothing selected: only the placeholder
     t.table.clearSelection()
-    t.table.setCurrentCell(-1, -1)
+    t.table.setCurrentItem(None)
     t._on_table_selection_changed()
     assert not t.lbl_ins_placeholder.isHidden()
     assert (
@@ -125,13 +128,13 @@ def test_inspector_shows_only_relevant_editor(qapp):
     )
 
     # plain item: condition + label row
-    t.table.setCurrentCell(0, 1)
+    t._select_item_by_index(0)
     t._on_table_selection_changed()
     assert not t.frame_ins_cond.isHidden() and not t.frame_ins_common.isHidden()
     assert t.frame_ins_liquid.isHidden() and t.lbl_ins_placeholder.isHidden()
 
     # liquid item: liquid editor + label row, no condition
-    t.table.setCurrentCell(1, 1)
+    t._select_item_by_index(1)
     t._on_table_selection_changed()
     assert not t.frame_ins_liquid.isHidden() and not t.frame_ins_common.isHidden()
     assert t.frame_ins_cond.isHidden()
@@ -166,7 +169,7 @@ def test_gui_slot_destinations_and_back_slots(qapp):
     assert "Slot 5 (Back 3)" in add_items_text
 
     # select item and change destination to Slot 3 (Back 1)
-    t.table.setCurrentCell(0, 1)
+    t._select_item_by_index(0)
     t._on_table_selection_changed()
 
     back_idx = t.combo_ins_dest.findText("Slot 3 (Back 1)")
@@ -201,10 +204,9 @@ def test_gui_magazines_and_guns_inspector(qapp):
     t = win.tab_items
 
     # 1. Magazine display and editing
-    mag_stat = t.table.item(0, 3).text()
-    assert "Ammo: 30 / 30" in mag_stat
+    assert "Ammo: 30 / 30" in t._nodes_by_idx[0].text(3)
 
-    t.table.setCurrentCell(0, 1)
+    t._select_item_by_index(0)
     t._on_table_selection_changed()
     assert not t.frame_ins_mag.isHidden()
     assert t.frame_ins_gun.isHidden()
@@ -212,20 +214,20 @@ def test_gui_magazines_and_guns_inspector(qapp):
 
     # set magazine to 10 rounds
     t.spin_ins_mag_rounds.setValue(10)
-    assert "Ammo: 10 / 30" in t.table.item(0, 3).text()
+    assert "Ammo: 10 / 30" in t._nodes_by_idx[0].text(3)
     assert data["itemComponents"][0][ammo_key]["rounds"] == 10
 
     # refill magazine
     t._on_ins_mag_refill()
-    assert "Ammo: 30 / 30" in t.table.item(0, 3).text()
+    assert "Ammo: 30 / 30" in t._nodes_by_idx[0].text(3)
     assert data["itemComponents"][0][ammo_key]["rounds"] == 30
 
     # 2. Rifle (detachable mag) display and editing
-    rifle_stat = t.table.item(1, 3).text()
+    rifle_stat = t._nodes_by_idx[1].text(3)
     assert "Mag: 30/30" in rifle_stat
     assert "Ch: Live" in rifle_stat
 
-    t.table.setCurrentCell(1, 1)
+    t._select_item_by_index(1)
     t._on_table_selection_changed()
     assert not t.frame_ins_gun.isHidden()
     assert t.frame_ins_mag.isHidden()
@@ -235,25 +237,25 @@ def test_gui_magazines_and_guns_inspector(qapp):
     # eject mag
     t._on_ins_gun_eject_mag()
     assert t.chk_ins_gun_has_mag.isChecked() is False
-    assert "No Mag | Ch: Live" in t.table.item(1, 3).text()
+    assert "No Mag | Ch: Live" in t._nodes_by_idx[1].text(3)
     assert data["itemComponents"][1][gun_key]["hasMag"] is False
 
     # set chamber to Spent Casing (index 1)
     t.combo_ins_gun_chamber.setCurrentIndex(1)
-    assert "No Mag | Ch: Spent" in t.table.item(1, 3).text()
+    assert "No Mag | Ch: Spent" in t._nodes_by_idx[1].text(3)
     assert data["itemComponents"][1][gun_key]["roundInChamber"] == 1
 
     # re-load full mag
     t._on_ins_gun_refill_mag()
     assert t.chk_ins_gun_has_mag.isChecked() is True
-    assert "Mag: 30/30" in t.table.item(1, 3).text()
+    assert "Mag: 30/30" in t._nodes_by_idx[1].text(3)
 
     # 3. Shotgun (direct feed / internal tube)
-    t.table.setCurrentCell(2, 1)
+    t._select_item_by_index(2)
     t._on_table_selection_changed()
     assert not t.frame_ins_gun.isHidden()
     assert t.chk_ins_gun_has_mag.isHidden() is True
-    assert "Tube: 6/6" in t.table.item(2, 3).text()
+    assert "Tube: 6/6" in t._nodes_by_idx[2].text(3)
 
 
 def test_gui_custom_container_toggle(qapp):
@@ -269,7 +271,7 @@ def test_gui_custom_container_toggle(qapp):
     win.tab_items.load_data(data)
     t = win.tab_items
 
-    t.table.setCurrentCell(0, 1)
+    t._select_item_by_index(0)
     t._on_table_selection_changed()
 
     # Unknown item defaults to not container
@@ -521,7 +523,7 @@ def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
 
     # Swatch + generic component inspector
     win.tab_items.load_data(data)
-    win.tab_items.table.setCurrentCell(0, 1)
+    win.tab_items._select_item_by_index(0)
     win.tab_items._on_table_selection_changed()
     assert win.tab_items.combo_ins_swatch.currentIndex() == 3
     assert win.tab_items.table_components.rowCount() == 2
@@ -588,8 +590,8 @@ def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
     splint_idx = win.tab_items.combo_add_item.findText("splint")
     win.tab_items.combo_add_item.setCurrentIndex(splint_idx)
     win.tab_items._on_add_item()
-    splint_row = next(r for r in range(win.tab_items.table.rowCount()) if win.tab_items.table.item(r, 1).text() == "splint")
-    assert win.tab_items.table.item(splint_row, 3).icon().isNull() is True
+    splint_node = next(n for n in win.tab_items._nodes_by_idx.values() if n.text(1) == "splint")
+    assert splint_node.icon(3).isNull() is True
 
 
 def test_gui_vanilla_controls_placeholders_empty_droplet_and_plushies(qapp):
@@ -620,28 +622,28 @@ def test_gui_vanilla_controls_placeholders_empty_droplet_and_plushies(qapp):
     t = win.tab_items
 
     # Wear slot & label placeholders
-    assert t.table.item(0, 6).text() == "N/a"
-    assert t.table.item(0, 7).text() == "[N/a]"
-    assert t.table.item(2, 7).text() == "jug1"
+    assert t._nodes_by_idx[0].text(6) == "N/a"
+    assert t._nodes_by_idx[0].text(7) == "[N/a]"
+    assert t._nodes_by_idx[2].text(7) == "jug1"
 
     # Vanilla foliage hides container checkbox & raw component inspector
-    t.table.setCurrentCell(0, 1)
+    t._select_item_by_index(0)
     t._on_table_selection_changed()
     assert t.chk_ins_container.isHidden() is True
     assert t.frame_ins_components.isHidden() is True
 
     # Empty liquid container has NO droplet icon
-    assert t.table.item(1, 3).icon().isNull() is True
-    assert "EMPTY" in t.table.item(1, 3).text()
+    assert t._nodes_by_idx[1].icon(3).isNull() is True
+    assert "EMPTY" in t._nodes_by_idx[1].text(3)
 
     # Multi-liquid cell carries inline LIQUID_STACK_ROLE pairs and modded liquid has unique color
-    pairs = t.table.item(2, 3).data(LIQUID_STACK_ROLE)
+    pairs = t._nodes_by_idx[2].data(3, LIQUID_STACK_ROLE)
     assert pairs == [("uumatter", 50.0), ("water", 50.0)]
     assert get_liquid_color("uumatter") != get_liquid_color("hydrochloricacid")
 
     # Plushie resolves variant sprite and exposes plushie selector
-    assert not t.table.item(3, 1).icon().isNull()
-    t.table.setCurrentCell(3, 1)
+    assert not t._nodes_by_idx[3].icon(1).isNull()
+    t._select_item_by_index(3)
     t._on_table_selection_changed()
     assert not t.frame_ins_plushie.isHidden()
     assert t.combo_ins_plush.currentIndex() == 4  # -1 + 3 + 1 -> index 3 ("shark")
@@ -842,6 +844,85 @@ def test_v120_tourniquet_border_settings_and_sliders(qapp, monkeypatch, tmp_path
     dlg.combo_input_mode.setCurrentIndex(0)  # spinbox
     dlg._on_apply()
     assert win.styleSheet() == DARK_STYLE
+
+
+def test_v121_tree_sliders_bounds_and_dirty_check(qapp, monkeypatch, tmp_path):
+    import json
+    import core.config as cfg_mod
+    monkeypatch.setattr(cfg_mod, "CONFIG_FILE", str(tmp_path / "prefs.json"))
+    from gui.widgets import NoWheelSlider
+
+    win = MainWindow()
+    data = {
+        "biome": 1,
+        "character": 2,
+        "items": [
+            {"id": "bigpack", "condition": 1.0, "slot": -1, "wearSlot": "back", "label": "", "favourited": False},
+            {"id": "bandage", "condition": 1.0, "slot": 0, "wearSlot": None, "label": "", "favourited": False},
+        ],
+        "itemComponents": [{}, {}],
+        "limbs": [{"skinHealth": 100.0, "muscleHealth": 100.0} for _ in range(15)],
+        "limbComponents": [{} for _ in range(15)],
+        "body": {
+            "bloodVolume": 100.0,
+            "heartRate": 88.5,
+            "hunger": -35.0,
+            "thirst": -40.0,
+            "bloodViscosity": -50.0,
+            "happiness": -140.0,
+            "dirtyness": 28.22222222222222,
+        },
+        "bodyComponents": {},
+        "savedRecipeData": {"saved": []},
+        "runSettings": [],
+    }
+    win.data = data
+    win._saved_snapshot = json.dumps(data, sort_keys=True)
+    win.tab_overview.load_data(data)
+    win.tab_items.load_data(data)
+
+    # 1. Negative hunger/thirst/viscosity/Dune-happiness load without clamping to 0
+    assert win.tab_overview.spin_hunger.value() == -35.0
+    assert win.tab_overview.spin_thirst.value() == -40.0
+    assert win.tab_overview.spin_blood_visc.value() == -50.0
+    assert win.tab_overview.spin_happiness.value() == -140.0
+
+    # 2. Switching to sliders syncs slider & readout directly (not pinned to 0)
+    win.apply_preferences({"theme": "dark", "input_mode": "slider", "tab_animations": True, "confirm_actions": True})
+    bv_box = win.tab_overview.spin_blood_vol.parentWidget()
+    bv_slider = bv_box.findChild(NoWheelSlider)
+    assert bv_slider.value() == 1000
+    assert bv_box._readout.text() == "100.0"
+
+    hg_slider = win.tab_overview.spin_hunger.parentWidget().findChild(NoWheelSlider)
+    assert hg_slider.value() == -350
+
+    # 3. Switching modes / cycling tabs without edits keeps _has_unsaved_changes False and preserves float precision
+    win.tab_overview.apply_data()
+    assert win._has_unsaved_changes() is False
+    assert data["body"]["dirtyness"] == 28.22222222222222
+
+    # 4. Drag-dropping bandage (idx 1) onto bigpack (idx 0) moves it cleanly inside bigpack in the tree
+    win.tab_items._on_tree_item_dropped(1, 0)
+    moved_bandage = next(it for it in data["items"] if it["id"] == "bandage")
+    assert moved_bandage["wearSlot"] == "back"
+    b_idx = data["items"].index(moved_bandage)
+    p_idx = data["items"].index(next(it for it in data["items"] if it["id"] == "bigpack"))
+    assert win.tab_items._nodes_by_idx[b_idx].parent() is win.tab_items._nodes_by_idx[p_idx]
+    assert win.tab_items.table.headerItem().text(0) == "Idx"
+    assert win.tab_items.table.headerItem().text(1) == "Item ID"
+    assert win.tab_items._nodes_by_idx[b_idx].text(0) == str(b_idx)
+    assert "\u2514\u2500 In bigpack" in win.tab_items._nodes_by_idx[b_idx].text(2)
+
+    # Collapse / Expand All + drawBranches render without error
+    win.tab_items._on_collapse_all()
+    assert not win.tab_items._nodes_by_idx[p_idx].isExpanded()
+    win.tab_items._on_expand_all()
+    assert win.tab_items._nodes_by_idx[p_idx].isExpanded()
+    win.tab_items.table.repaint()
+    assert "Modded items do not carry weight data" in win.tab_items.lbl_weight_help.toolTip()
+    assert win.tab_items.lbl_weight_help.text() == "[?]"
+
 
 
 
