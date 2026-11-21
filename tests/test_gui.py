@@ -16,6 +16,18 @@ def qapp():
     return app
 
 
+@pytest.fixture(autouse=True)
+def _cleanup_gui_widgets(qapp):
+    before = set(qapp.topLevelWidgets())
+    yield
+    for w in qapp.topLevelWidgets():
+        if w not in before:
+            w.hide()
+            w.close()
+            w.deleteLater()
+    qapp.processEvents()
+
+
 def test_main_window_load_and_heal(qapp, sample_save_data):
     with tempfile.TemporaryDirectory() as tmpdir:
         path = os.path.join(tmpdir, "save.sv")
@@ -922,6 +934,28 @@ def test_v121_tree_sliders_bounds_and_dirty_check(qapp, monkeypatch, tmp_path):
     win.tab_items.table.repaint()
     assert "Modded items do not carry weight data" in win.tab_items.lbl_weight_help.toolTip()
     assert win.tab_items.lbl_weight_help.text() == "[?]"
+
+    # 5. Responsive file drop placement: stacked below header when windowed, inline when wide
+    win.resize(1200, 800)
+    win._update_drop_banner_placement()
+    assert win._drop_inline is False
+    assert win._drop_row_host.isHidden() is False
+    assert win._header_layout.indexOf(win.drop_frame) == -1
+
+    win.resize(1600, 900)
+    win._update_drop_banner_placement()
+    assert win._drop_inline is True
+    assert win._drop_row_host.isHidden() is True
+    assert win._header_layout.indexOf(win.drop_frame) >= 0
+
+    # 6. Paperdoll adaptive bounds keep Dune's taller/wider head unclipped inside widget rect
+    from PyQt6.QtGui import QPixmap
+    pd = win.tab_limbs.paperdoll
+    pd.resize(340, 360)
+    pd.set_data(data["limbs"], species=2, selected_limb=0)
+    pd.render(QPixmap(pd.size()))
+    head_rect = pd._hit_rects[0]
+    assert head_rect.top() >= 0 and head_rect.left() >= 0 and head_rect.right() <= pd.width()
 
 
 

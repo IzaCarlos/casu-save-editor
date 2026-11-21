@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QFrame,
     QStackedWidget,
+    QSizePolicy,
 )
 from PyQt6.QtCore import Qt, QTimer, QVariantAnimation, QEasingCurve, QElapsedTimer
 from PyQt6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter, QCursor
@@ -83,12 +84,13 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         app = QApplication.instance()
-        if app is not None:
+        if app is not None and (app.style() is None or app.style().objectName().lower() != "fusion"):
             app.setStyle("Fusion")
         self.setWindowTitle(f"Casualties Unknown - Save Editor v{VERSION}")
         self.resize(1200, 800)
         self._prefs = get_preferences()
-        self.setStyleSheet(get_theme_style(self._prefs.get("theme", "dark")))
+        self._applied_theme: str | None = None
+        self._applied_input_mode: str = self._prefs.get("input_mode", "spinbox")
         self.setAcceptDrops(True)
 
         self.current_path = None
@@ -97,12 +99,14 @@ class MainWindow(QMainWindow):
         self.last_tab_idx = 0
         self._saves_cache = []
         self._drag_highlighted = False
+        self._drop_inline: bool | None = None
 
         self._init_ui()
         self._disable_child_drops()
         self._tab_veil = _TabVeilOverlay(self.tabs.findChild(QStackedWidget) or self.tabs)
         self._init_shortcuts()
         self.apply_preferences(self._prefs)
+        self._update_drop_banner_placement()
         self._refresh_save_slot_list()
 
     def _init_ui(self):
@@ -136,7 +140,10 @@ class MainWindow(QMainWindow):
         self.btn_load_active.clicked.connect(self._on_load_active)
         header.addWidget(self.btn_load_active)
 
-        header.addStretch()
+        self._header_spacer = QWidget()
+        self._header_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        header.addWidget(self._header_spacer, 1)
+        self._header_layout = header
 
         self.btn_quick_heal = QPushButton("Quick Heal")
         self.btn_quick_heal.setObjectName("healBtn")
@@ -173,20 +180,28 @@ class MainWindow(QMainWindow):
 
         self.drop_frame = QFrame()
         self.drop_frame.setObjectName("dropBanner")
+        self.drop_frame.setMinimumHeight(30)
+        self.drop_frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.drop_frame.setToolTip("Drag and drop any .sv save file anywhere in this window.")
         self._restore_drop_banner()
         drop_layout = QHBoxLayout(self.drop_frame)
-        drop_layout.setContentsMargins(6, 4, 6, 4)
+        drop_layout.setContentsMargins(6, 2, 6, 2)
+        drop_layout.setSpacing(8)
 
-        self.lbl_drop = QLabel("Drag and drop any .sv save file here, or select a save slot above.")
+        self.lbl_drop = QLabel("Drop any .sv file here, or select a save slot.")
+        self.lbl_drop.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.lbl_drop.setStyleSheet("color: #94a3b8; font-weight: 500;")
-        drop_layout.addWidget(self.lbl_drop)
+        drop_layout.addWidget(self.lbl_drop, 1)
 
-        drop_layout.addStretch()
         self.lbl_file_meta = QLabel("No file loaded")
         self.lbl_file_meta.setStyleSheet("color: #64748b; font-weight: 600;")
         drop_layout.addWidget(self.lbl_file_meta)
 
-        main_layout.addWidget(self.drop_frame)
+        self._drop_row_host = QWidget()
+        drop_host_lay = QVBoxLayout(self._drop_row_host)
+        drop_host_lay.setContentsMargins(0, 0, 0, 0)
+        drop_host_lay.addWidget(self.drop_frame)
+        main_layout.addWidget(self._drop_row_host)
 
         self.content_stack = QStackedWidget()
 
@@ -287,9 +302,11 @@ class MainWindow(QMainWindow):
     def apply_preferences(self, prefs: dict | None = None):
         self._prefs = prefs or get_preferences()
         theme = self._prefs.get("theme", "dark")
-        self.setStyleSheet(get_theme_style(theme))
+        if theme != self._applied_theme:
+            self._applied_theme = theme
+            self.setStyleSheet(get_theme_style(theme))
+            self._restore_drop_banner()
         colors = get_theme_colors(theme)
-        self._restore_drop_banner()
         if hasattr(self, "lbl_empty_title"):
             self.lbl_empty_title.setStyleSheet(f"font-size: 18px; font-weight: 600; color: {colors['heading']};")
         if hasattr(self, "lbl_empty_sub"):
@@ -298,7 +315,10 @@ class MainWindow(QMainWindow):
             self.lbl_drop.setStyleSheet(f"color: {colors['muted']}; font-weight: 500;")
         if hasattr(self, "lbl_file_meta") and self.data:
             self.lbl_file_meta.setStyleSheet(f"color: {colors['accent']}; font-weight: 600;")
-        apply_input_mode_to_widget(self, self._prefs.get("input_mode", "spinbox"))
+        mode = self._prefs.get("input_mode", "spinbox")
+        if mode != self._applied_input_mode:
+            self._applied_input_mode = mode
+            apply_input_mode_to_widget(self, mode)
 
     def _on_open_settings(self):
         dlg = SettingsDialog(self, on_applied=self.apply_preferences)
@@ -412,6 +432,32 @@ class MainWindow(QMainWindow):
             if os.path.isfile(path):
                 self.load_file(path)
                 event.acceptProposedAction()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._update_drop_banner_placement()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_drop_banner_placement()
+
+    def _update_drop_banner_placement(self):
+        want_inline = self.width() >= 1360
+        if want_inline == self._drop_inline:
+            return
+        self._drop_inline = want_inline
+        if want_inline:
+            self._drop_row_host.layout().removeWidget(self.drop_frame)
+            self._drop_row_host.setVisible(False)
+            self._header_spacer.setVisible(False)
+            insert_idx = max(0, self._header_layout.indexOf(self.btn_quick_heal))
+            self._header_layout.insertWidget(insert_idx, self.drop_frame, 1)
+            self.drop_frame.setMaximumWidth(16777215)
+        else:
+            self._header_layout.removeWidget(self.drop_frame)
+            self._drop_row_host.layout().addWidget(self.drop_frame)
+            self._header_spacer.setVisible(True)
+            self._drop_row_host.setVisible(True)
 
     def _restore_drop_banner(self):
         colors = get_theme_colors(self._prefs.get("theme", "dark"))

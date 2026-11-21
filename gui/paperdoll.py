@@ -1,5 +1,5 @@
 import random
-from PyQt6.QtWidgets import QWidget, QToolTip
+from PyQt6.QtWidgets import QWidget, QToolTip, QSizePolicy
 from PyQt6.QtCore import Qt, QRect, QTimer, pyqtSignal
 from PyQt6.QtGui import QPainter, QPixmap, QColor, QImage, QTransform
 
@@ -105,7 +105,8 @@ class PaperdollWidget(QWidget):
         self._anim_timer = QTimer(self)
         self._anim_timer.setInterval(33)
         self._anim_timer.timeout.connect(self._tick_anim)
-        self.setMinimumSize(200, 185)
+        self.setMinimumSize(220, 210)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -267,15 +268,41 @@ class PaperdollWidget(QWidget):
 
         return icons
 
+    def _content_bounds(self) -> tuple[float, float, float, float]:
+        """Virtual bounding box of the current species paperdoll (for adaptive scaling without clipping)."""
+        min_x, max_x = 1e9, -1e9
+        min_y, max_y = 1e9, -1e9
+        for idx, vx, vy, mid_name, out_name, _ in _LIMB_LAYOUT:
+            if idx == 0:
+                mid_name, out_name = _SPECIES_HEADS.get(self.species, (mid_name, out_name))
+            pm = get_paperdoll_pixmap(out_name)
+            if pm.isNull():
+                pm = get_paperdoll_pixmap(mid_name)
+            if pm.isNull():
+                continue
+            vy_draw = (vy - 3.5) if (idx == 0 and self.species == 2) else ((vy + 1.0) if (idx == 0 and self.species == 1) else vy)
+            hw, hh = pm.width() * 0.5, pm.height() * 0.5
+            min_x = min(min_x, vx - hw)
+            max_x = max(max_x, vx + hw)
+            min_y = min(min_y, vy_draw - hh)
+            max_y = max(max_y, vy_draw + hh)
+        if min_x >= max_x or min_y >= max_y:
+            return -120.0, 120.0, -110.0, 100.0
+        pad = 6.0
+        return min_x - pad, max_x + pad, min_y - pad, max_y + pad
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor("#141722"))
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
 
         w, h = self.width(), self.height()
-        scale = min(w / 245.0, h / 255.0)
-        cx_origin = w * 0.5
-        cy_origin = h * 0.5 + 16.0 * scale
+        min_x, max_x, min_y, max_y = self._content_bounds()
+        box_w = max(1.0, max_x - min_x)
+        box_h = max(1.0, max_y - min_y)
+        scale = min(max(0.1, w - 12) / box_w, max(0.1, h - 12) / box_h)
+        cx_origin = w * 0.5 - (min_x + max_x) * 0.5 * scale
+        cy_origin = h * 0.5 - (min_y + max_y) * 0.5 * scale
 
         self._hit_rects.clear()
         centers: dict[int, tuple[float, float]] = {}

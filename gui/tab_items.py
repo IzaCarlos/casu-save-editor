@@ -680,7 +680,9 @@ class ItemsTab(QWidget):
         bottom_layout.addWidget(self.add_box, 3)
 
         splitter.addWidget(bottom_widget)
-        splitter.setSizes([380, 260])
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([340, 290])
         main_layout.addWidget(splitter)
 
     def load_data(self, data: dict):

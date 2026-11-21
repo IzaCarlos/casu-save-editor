@@ -103,14 +103,14 @@ class LimbsTab(QWidget):
 
         self.doll_box = QGroupBox("Wound View")
         doll_layout = QVBoxLayout(self.doll_box)
-        doll_layout.setContentsMargins(8, 12, 8, 8)
-        doll_layout.setSpacing(4)
+        doll_layout.setContentsMargins(6, 10, 6, 6)
+        doll_layout.setSpacing(2)
 
         self.paperdoll = PaperdollWidget()
         self.paperdoll.limb_selected.connect(self._on_paperdoll_limb_clicked)
         doll_layout.addWidget(self.paperdoll, 1)
 
-        left_pane_layout.addWidget(self.doll_box, 1)
+        left_pane_layout.addWidget(self.doll_box, 3)
 
         self.table = QTableWidget()
         self.table.setColumnCount(4)
@@ -125,7 +125,7 @@ class LimbsTab(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         enable_smooth_scrolling(self.table)
-        left_pane_layout.addWidget(self.table, 1)
+        left_pane_layout.addWidget(self.table, 2)
 
         splitter.addWidget(left_pane)
 
@@ -289,7 +289,7 @@ class LimbsTab(QWidget):
         right_scroll.setWidget(right_container)
         splitter.addWidget(right_scroll)
 
-        splitter.setSizes([310, 850])
+        splitter.setSizes([380, 780])
         layout.addWidget(splitter)
 
     def _on_paperdoll_limb_clicked(self, idx: int):
