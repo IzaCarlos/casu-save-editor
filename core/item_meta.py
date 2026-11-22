@@ -98,6 +98,8 @@ PAINKILLERS_COMP_KEY = "Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=n
 AMMO_COMP_KEY = "AmmoScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 GUN_COMP_KEY = "GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 PLUSH_COMP_KEY = "PlushScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+SPLINT_COMP_KEY = "SplintLimb, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+TOURNIQUET_COMP_KEY = "TourniquetScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 
 STANDARD_MANAGED_COMPONENTS = {
     WATER_COMP_KEY,

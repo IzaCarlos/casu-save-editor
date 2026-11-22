@@ -74,6 +74,7 @@ from gui.widgets import (
     NoOverscrollTableWidget,
     NoOverscrollTreeWidget,
     enable_smooth_scrolling,
+    enable_responsive_columns,
     confirm_dialog,
     int_spin,
     float_spin,
@@ -186,6 +187,7 @@ class ItemsTab(QWidget):
         self._is_updating = False
         self._nodes_by_idx: dict[int, QTreeWidgetItem] = {}
         self._collapsed_keys: set[tuple] = set()
+        self._cols_sized = False
         self._init_ui()
 
     def _init_ui(self):
@@ -283,14 +285,7 @@ class ItemsTab(QWidget):
             "Idx", "Item ID", "Location / Container", "Condition / Liquids / Battery",
             "Weight", "Slot", "Wear Slot", "Label", "Fav"
         ])
-        hdr = self.table.header()
-        hdr.setStretchLastSection(False)
-        for col_i in (0, 1, 4, 5, 6, 7, 8):
-            hdr.setSectionResizeMode(col_i, QHeaderView.ResizeMode.Interactive)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(0, 74)
-        self.table.setColumnWidth(1, 200)
+        enable_responsive_columns(self.table, (74, 195, 235, 270, 72, 48, 86, 108, 44), flex_cols=(2, 3))
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
         self.table.itemExpanded.connect(self._on_tree_item_toggled)
         self.table.itemCollapsed.connect(self._on_tree_item_toggled)
@@ -374,9 +369,7 @@ class ItemsTab(QWidget):
         self.table_liquids = NoTrapTableWidget()
         self.table_liquids.setColumnCount(3)
         self.table_liquids.setHorizontalHeaderLabels(["Liquid Type", "Amount (ml)", "Remove"])
-        self.table_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table_liquids.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_liquids.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        enable_responsive_columns(self.table_liquids, (190, 95, 75), flex_cols=(0,))
         self.table_liquids.verticalHeader().setVisible(False)
         self.table_liquids.verticalHeader().setDefaultSectionSize(30)
         self.table_liquids.setMinimumHeight(96)
@@ -546,9 +539,7 @@ class ItemsTab(QWidget):
         self.table_components = NoTrapTableWidget()
         self.table_components.setColumnCount(3)
         self.table_components.setHorizontalHeaderLabels(["Component", "Field", "Value"])
-        self.table_components.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_components.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_components.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        enable_responsive_columns(self.table_components, (150, 140, 200), flex_cols=(2,))
         self.table_components.verticalHeader().setVisible(False)
         self.table_components.setMinimumHeight(90)
         self.table_components.setMaximumHeight(180)
@@ -635,9 +626,7 @@ class ItemsTab(QWidget):
         self.table_add_liquids = NoTrapTableWidget()
         self.table_add_liquids.setColumnCount(3)
         self.table_add_liquids.setHorizontalHeaderLabels(["Liquid Type", "Amount (ml)", "Remove"])
-        self.table_add_liquids.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table_add_liquids.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_add_liquids.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        enable_responsive_columns(self.table_add_liquids, (185, 95, 75), flex_cols=(0,))
         self.table_add_liquids.verticalHeader().setVisible(False)
         self.table_add_liquids.verticalHeader().setDefaultSectionSize(30)
         self.table_add_liquids.setMinimumHeight(96)
@@ -1096,9 +1085,11 @@ class ItemsTab(QWidget):
         self._update_encumbrance_badge(eff_weight, raw_weight, has_estimated, len(items), visible_count)
 
         self._item_sorter.apply()
-        for col_i in (0, 4, 5, 6, 8):
-            self.table.resizeColumnToContents(col_i)
-        self.table.setColumnWidth(0, max(76, self.table.columnWidth(0) + 6))
+        if not self._cols_sized:
+            self._cols_sized = True
+            for col_i in (0, 4, 5, 6, 8):
+                self.table.resizeColumnToContents(col_i)
+            self.table.setColumnWidth(0, max(76, self.table.columnWidth(0) + 6))
         self.table.setUpdatesEnabled(True)
         self.table.blockSignals(False)
         self._is_updating = False
@@ -1512,14 +1503,24 @@ class ItemsTab(QWidget):
             combo.view().setMinimumWidth(230)
             setup_searchable_combo(combo, LIQUID_IDS, get_liquid_icon)
             combo.setToolTip("Select a liquid, type to filter, or enter a custom modded liquid ID")
-            idx = combo.findText(s["liquidId"])
+            liq_id = str(s["liquidId"] or "").strip()
+            idx = combo.findText(liq_id)
             if idx >= 0:
                 combo.setCurrentIndex(idx)
-            else:
-                combo.setCurrentText(s["liquidId"])
+            elif liq_id:
+                combo.addItem(get_liquid_icon(liq_id), liq_id)
+                combo.setCurrentIndex(combo.count() - 1)
             combo.currentIndexChanged.connect(lambda _, r=s_idx: on_edit(r))
             if combo.lineEdit():
-                combo.lineEdit().editingFinished.connect(lambda r=s_idx: on_edit(r))
+                def _on_liq_text_finished(r=s_idx, c=combo):
+                    txt = c.currentText().strip()
+                    if txt and c.findText(txt) < 0:
+                        c.blockSignals(True)
+                        c.addItem(get_liquid_icon(txt), txt)
+                        c.setCurrentIndex(c.count() - 1)
+                        c.blockSignals(False)
+                    on_edit(r)
+                combo.lineEdit().editingFinished.connect(_on_liq_text_finished)
             table.setCellWidget(s_idx, 0, combo)
 
             spin = float_spin(0.0, max_amt)

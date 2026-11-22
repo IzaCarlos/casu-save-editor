@@ -19,6 +19,7 @@ from core.item_meta import (
     PAINKILLERS_COMP_KEY,
     AMMO_COMP_KEY,
     GUN_COMP_KEY,
+    SPLINT_COMP_KEY,
     analyze_item_hierarchy,
     WEAR_SLOT_DEFINITIONS,
 )
@@ -106,18 +107,70 @@ def clear_toxins_and_rads(data: dict) -> None:
         })
 
 
-def clear_limb_tourniquets(limb_comps: list, indices: list[int] | None = None) -> None:
+def _clear_limb_component(limb_comps: list, name_substr: str, indices: list[int] | None = None) -> None:
     if not isinstance(limb_comps, list):
         return
     targets = indices if indices is not None else range(len(limb_comps))
     for i in targets:
         if 0 <= i < len(limb_comps) and isinstance(limb_comps[i], dict):
-            for k in [k for k in limb_comps[i] if "TourniquetScript" in str(k)]:
+            for k in [k for k in limb_comps[i] if name_substr in str(k)]:
                 limb_comps[i].pop(k, None)
+
+
+def clear_limb_tourniquets(limb_comps: list, indices: list[int] | None = None) -> None:
+    _clear_limb_component(limb_comps, "TourniquetScript", indices)
+
+
+def clear_limb_splints(limb_comps: list, indices: list[int] | None = None) -> None:
+    _clear_limb_component(limb_comps, "SplintLimb", indices)
+
+
+def get_limb_splint(data: dict, idx: int) -> tuple[str, float]:
+    """Returns (item_id, condition) from SplintLimb component on limb idx, or ('', 1.0)."""
+    limb_comps = data.get("limbComponents") or []
+    if 0 <= idx < len(limb_comps) and isinstance(limb_comps[idx], dict):
+        for k, v in limb_comps[idx].items():
+            if "SplintLimb" in str(k) and isinstance(v, dict):
+                return str(v.get("item") or "splint"), max(0.01, min(1.0, float(v.get("condition", 1.0))))
+    limbs = data.get("limbs") or []
+    if 0 <= idx < len(limbs) and limbs[idx].get("splinted"):
+        return "splint", 1.0
+    return "", 1.0
+
+
+def set_limb_splint(data: dict, idx: int, splint_item: str, condition: float = 1.0) -> None:
+    """Attaches or removes real SplintLimb component so game loads/removes splint or carcasssplint properly."""
+    limbs = data.get("limbs") or []
+    if not (0 <= idx < len(limbs)):
+        return
+    splint_item = (splint_item or "").strip()
+    limb_comps = data.setdefault("limbComponents", [])
+    while len(limb_comps) < len(limbs):
+        limb_comps.append({})
+
+    # Game forbids SplintLimb on Head (0) or Thorax/vital (1)
+    if idx <= 1 or not splint_item:
+        clear_limb_splints(limb_comps, [idx])
+        if "splinted" in limbs[idx]:
+            limbs[idx]["splinted"] = False
+        return
+
+    cond = max(0.01, min(1.0, float(condition)))
+    loss = 0.036 if splint_item == "carcasssplint" else 0.015
+    if not isinstance(limb_comps[idx], dict):
+        limb_comps[idx] = {}
+    limb_comps[idx][SPLINT_COMP_KEY] = {
+        "condition": cond,
+        "conditionLossMinute": loss,
+        "item": splint_item,
+    }
+    if "splinted" in limbs[idx]:
+        limbs[idx]["splinted"] = True
 
 
 def heal_limbs(data: dict) -> None:
     clear_limb_tourniquets(data.get("limbComponents"))
+    clear_limb_splints(data.get("limbComponents"))
     for limb in data.get("limbs", []):
         limb.update({
             "skinHealth": 100.0,

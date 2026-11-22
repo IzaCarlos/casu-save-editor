@@ -219,6 +219,14 @@ class PaperdollWidget(QWidget):
             return QColor(255, 255, 255, 255)
         return None
 
+    def _has_splint(self, idx: int) -> bool:
+        if not (0 <= idx < len(self.limbs)) or safe_bool(self.limbs[idx].get("dismembered")):
+            return False
+        comp = self.limb_components[idx] if idx < len(self.limb_components) and isinstance(self.limb_components[idx], dict) else {}
+        if any("SplintLimb" in str(k) for k in comp):
+            return True
+        return safe_bool(self.limbs[idx].get("splinted"))
+
     def _collect_wound_icons(self, limb: dict) -> list[tuple[str, QColor]]:
         """Matches WoundView.cs vanilla limb icon sprites & tints (no modded icons)."""
         if safe_bool(limb.get("dismembered")):
@@ -368,6 +376,14 @@ class PaperdollWidget(QWidget):
                     tq_h = max(12, round(pm_tq.height() * part_scale * 0.65))
                     tq_rect = QRect(round(cx - tq_w * 0.5), round(cy - tq_h * 0.5), tq_w, tq_h)
                     painter.drawPixmap(tq_rect, _tint_pixmap_multiply(pm_tq, tq_tint))
+
+            if self._has_splint(idx):
+                pm_sp = get_wound_pixmap("splinticon.png")
+                if not pm_sp.isNull():
+                    sp_w = max(12, round(pm_sp.width() * part_scale * 0.72))
+                    sp_h = max(12, round(pm_sp.height() * part_scale * 0.72))
+                    sp_rect = QRect(round(cx - sp_w * 0.5), round(cy - sp_h * 0.5), sp_w, sp_h)
+                    painter.drawPixmap(sp_rect, _tint_pixmap_multiply(pm_sp, QColor(255, 255, 255, 255)))
 
         # Overlay vanilla WoundView status icons above all limbs (Unity +Y up -> Qt -Y, bottom-left to top-right)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)

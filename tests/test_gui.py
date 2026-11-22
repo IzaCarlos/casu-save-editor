@@ -653,6 +653,14 @@ def test_gui_vanilla_controls_placeholders_empty_droplet_and_plushies(qapp):
     assert pairs == [("uumatter", 50.0), ("water", 50.0)]
     assert get_liquid_color("uumatter") != get_liquid_color("hydrochloricacid")
 
+    # Inspector liquid combo for modded liquid uses its own MD5 droplet icon (not index 0 alcohol)
+    from gui.widgets import get_liquid_icon
+    t._select_item_by_index(2)
+    t._on_table_selection_changed()
+    combo_mod = t.table_liquids.cellWidget(0, 0)
+    assert combo_mod.currentText() == "uumatter"
+    assert combo_mod.itemIcon(combo_mod.currentIndex()).pixmap(16, 16).toImage() == get_liquid_icon("uumatter").pixmap(16, 16).toImage()
+
     # Plushie resolves variant sprite and exposes plushie selector
     assert not t._nodes_by_idx[3].icon(1).isNull()
     t._select_item_by_index(3)
@@ -670,7 +678,7 @@ def test_gui_vanilla_controls_placeholders_empty_droplet_and_plushies(qapp):
 
     # boneHealTimer keeps negative values without clamping
     win.tab_limbs.load_data(data)
-    assert win.tab_limbs.table_custom.item(0, 1).text() == "-555.25"
+    assert win.tab_limbs.spin_bone_timer.value() == -555.25
 
 
 def test_gui_spinbox_red_validation_run_rarity_overscroll_and_raw_lint(qapp):
@@ -956,6 +964,67 @@ def test_v121_tree_sliders_bounds_and_dirty_check(qapp, monkeypatch, tmp_path):
     pd.render(QPixmap(pd.size()))
     head_rect = pd._hit_rects[0]
     assert head_rect.top() >= 0 and head_rect.left() >= 0 and head_rect.right() <= pd.width()
+
+
+def test_v122_bone_disloc_timers_immediate_paperdoll_and_column_resize(qapp):
+    from PyQt6.QtWidgets import QHeaderView
+
+    win = MainWindow()
+    limbs = [{"skinHealth": 100.0, "muscleHealth": 100.0, "broken": False, "dislocated": False, "boneHealTimer": 0.0, "dislocationTimer": 0.0} for _ in range(15)]
+    win.tab_limbs.load_data({"items": [], "itemComponents": [], "limbs": limbs, "body": {}})
+    tl = win.tab_limbs
+    tl.table.selectRow(3)
+    tl._on_selection_changed()
+
+    # Toggling broken / dislocated sets 100.0 timers and triggers WoundView icon collection immediately
+    tl.chk_broken.setChecked(True)
+    assert limbs[3]["broken"] is True
+    assert limbs[3]["boneHealTimer"] == 100.0
+    assert tl.spin_bone_timer.value() == 100.0
+    assert any(f == "brokenbone.png" for f, _ in tl.paperdoll._collect_wound_icons(limbs[3]))
+
+    tl.chk_dislocated.setChecked(True)
+    assert limbs[3]["dislocated"] is True
+    assert limbs[3]["dislocationTimer"] == 100.0
+    assert tl.spin_disloc_timer.value() == 100.0
+    assert any(f == "dislocatedbone_0.png" for f, _ in tl.paperdoll._collect_wound_icons(limbs[3]))
+
+    # Manual slider/spin update updates boneHealTimer
+    tl.spin_bone_timer.setValue(42.5)
+    assert limbs[3]["boneHealTimer"] == 42.5
+
+    # Session-only Interactive column resizing across all main tables
+    for hdr, count in (
+        (win.tab_items.table.header(), 9),
+        (win.tab_limbs.table.horizontalHeader(), 4),
+        (win.tab_limbs.table_custom.horizontalHeader(), 2),
+        (win.tab_run.table_recipes.horizontalHeader(), 6),
+        (win.tab_run.table_settings.horizontalHeader(), 2),
+    ):
+        for col_i in range(count):
+            assert hdr.sectionResizeMode(col_i) == QHeaderView.ResizeMode.Interactive
+
+    # Splint selector attaches real SplintLimb component & draws splinticon
+    from core.item_meta import SPLINT_COMP_KEY
+    from gui.widgets import get_wound_pixmap
+    assert not get_wound_pixmap("splinticon.png").isNull()
+    tl.combo_splint.setCurrentIndex(2)  # carcasssplint
+    tl.spin_splint_cond.setValue(80.0)
+    comp = win.tab_limbs.data["limbComponents"][3][SPLINT_COMP_KEY]
+    assert comp["item"] == "carcasssplint"
+    assert abs(comp["condition"] - 0.8) < 1e-6
+    assert comp["conditionLossMinute"] == 0.036
+    assert tl.paperdoll._has_splint(3) is True
+    tl.paperdoll.repaint()
+
+    # Maximizing window expands Interactive flex columns to fill viewport cleanly
+    win.show()
+    win.tabs.setCurrentIndex(1)
+    win.resize(1900, 1000)
+    qapp.processEvents()
+    t_tree = win.tab_items.table
+    total_w = sum(t_tree.columnWidth(c) for c in range(9))
+    assert total_w >= t_tree.viewport().width() - 2
 
 
 

@@ -22,6 +22,9 @@ from core.modifier import (
     set_limb_prosthetic,
     apply_prosthetic_to_limb,
     set_limb_dismembered,
+    get_limb_splint,
+    set_limb_splint,
+    heal_limbs,
 )
 
 
@@ -96,6 +99,33 @@ def test_prosthetics():
         assert limbs[i]["prostheticInfo"]["itemId"] == "peo"
         assert limbs[i]["prostheticInfo"]["destroyItem"] == "titaniumsheet"
         assert limbs[i]["prostheticInfo"]["maxHoles"] == 20
+
+
+def test_limb_splint_component():
+    from core.item_meta import SPLINT_COMP_KEY
+    data = {
+        "limbs": [{"broken": True} for _ in range(15)],
+        "limbComponents": [],
+    }
+    # Head (0) and Thorax (1) cannot take SplintLimb
+    set_limb_splint(data, 0, "splint", 0.9)
+    set_limb_splint(data, 1, "carcasssplint", 0.9)
+    assert get_limb_splint(data, 0) == ("", 1.0)
+    assert get_limb_splint(data, 1) == ("", 1.0)
+
+    # Carcass splint vs regular splint sets exact SplintLimb fields
+    set_limb_splint(data, 4, "carcasssplint", 0.75)
+    assert get_limb_splint(data, 4) == ("carcasssplint", 0.75)
+    comp = data["limbComponents"][4][SPLINT_COMP_KEY]
+    assert comp == {"condition": 0.75, "conditionLossMinute": 0.036, "item": "carcasssplint"}
+
+    set_limb_splint(data, 4, "splint", 0.5)
+    assert data["limbComponents"][4][SPLINT_COMP_KEY]["conditionLossMinute"] == 0.015
+    assert data["limbComponents"][4][SPLINT_COMP_KEY]["item"] == "splint"
+
+    heal_limbs(data)
+    assert get_limb_splint(data, 4) == ("", 1.0)
+    assert SPLINT_COMP_KEY not in data["limbComponents"][4]
 
 
 def test_clear_toxins_and_rads():

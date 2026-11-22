@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QTableWidget,
     QTreeWidget,
     QTreeWidgetItem,
+    QHeaderView,
     QToolTip,
     QMessageBox,
 )
@@ -639,7 +640,12 @@ class NoWheelSlider(QSlider):
         event.ignore()
 
 
-def make_slider_spin_control(spin: QAbstractSpinBox, parent=None) -> QWidget:
+def make_slider_spin_control(
+    spin: QAbstractSpinBox,
+    parent=None,
+    slider_min: float | None = None,
+    slider_max: float | None = None,
+) -> QWidget:
     """Wraps a bounded SpinBox/DoubleSpinBox with an optional synced QSlider + readout badge."""
     box = QWidget(parent)
     box.setProperty("_isSliderGroup", True)
@@ -650,12 +656,14 @@ def make_slider_spin_control(spin: QAbstractSpinBox, parent=None) -> QWidget:
     is_float = isinstance(spin, QDoubleSpinBox)
     decimals = spin.decimals() if is_float else 0
     scale = 10 ** min(2, decimals) if is_float else 1
-    s_min = round(spin.minimum() * scale)
-    s_max = round(spin.maximum() * scale)
+    eff_min = spin.minimum() if slider_min is None else slider_min
+    eff_max = spin.maximum() if slider_max is None else slider_max
+    s_min = round(eff_min * scale)
+    s_max = round(eff_max * scale)
     if s_max - s_min > 50000:
         scale = 1
-        s_min = int(spin.minimum())
-        s_max = int(spin.maximum())
+        s_min = int(eff_min)
+        s_max = int(eff_max)
 
     slider = NoWheelSlider(Qt.Orientation.Horizontal, box)
     slider.setRange(s_min, max(s_min, s_max))
@@ -740,4 +748,59 @@ def apply_input_mode_to_widget(root: QWidget, mode: str) -> None:
     for child in root.findChildren(QWidget):
         if child.property("_isSliderGroup"):
             apply_input_mode_to_group(child, mode)
+
+
+class _ResponsiveHeaderController(QObject):
+    """Keeps Interactive columns filling the table viewport width on resize/maximize."""
+
+    def __init__(self, view, header: QHeaderView, default_widths: tuple[int, ...], flex_cols: tuple[int, ...]):
+        super().__init__(view)
+        self.view = view
+        self.header = header
+        self.default_widths = default_widths
+        self.flex_cols = flex_cols
+        self._last_vp_w = 0
+        self._applying = False
+        view.viewport().installEventFilter(self)
+
+    def _fit_to_width(self, vp_w: int):
+        if vp_w <= 80 or self._applying:
+            return
+        n = len(self.default_widths)
+        widths = [self.header.sectionSize(c) for c in range(n)]
+        total = sum(widths)
+        delta = vp_w - total
+        should_adjust = delta > 0 or (delta < 0 and total == self._last_vp_w)
+        if should_adjust and self.flex_cols:
+            self._applying = True
+            try:
+                per = delta / len(self.flex_cols)
+                rem = delta
+                for i, col in enumerate(self.flex_cols):
+                    add = rem if i == len(self.flex_cols) - 1 else round(per)
+                    rem -= add
+                    min_w = min(80, self.default_widths[col])
+                    new_w = max(min_w, widths[col] + add)
+                    self.header.resizeSection(col, new_w)
+            finally:
+                self._applying = False
+        self._last_vp_w = vp_w
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Resize and obj is self.view.viewport():
+            self._fit_to_width(obj.width())
+        return False
+
+
+def enable_responsive_columns(view, default_widths: tuple[int, ...], flex_cols: tuple[int, ...]) -> None:
+    header = view.header() if isinstance(view, QTreeWidget) else view.horizontalHeader()
+    header.setStretchLastSection(False)
+    for col_i, width in enumerate(default_widths):
+        header.setSectionResizeMode(col_i, QHeaderView.ResizeMode.Interactive)
+        header.resizeSection(col_i, width)
+    ctrl = _ResponsiveHeaderController(view, header, default_widths, flex_cols)
+    view._resp_header = ctrl  # type: ignore[attr-defined]
+    if view.viewport().width() > 80:
+        ctrl._fit_to_width(view.viewport().width())
+
 

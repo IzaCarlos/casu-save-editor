@@ -26,6 +26,7 @@ from gui.widgets import (
     float_spin,
     NoWheelComboBox,
     enable_smooth_scrolling,
+    enable_responsive_columns,
 )
 
 
@@ -83,12 +84,7 @@ class RunTab(QWidget):
         for col_i, tip in enumerate(hdr_tips):
             self.table_recipes.horizontalHeaderItem(col_i).setToolTip(tip)
 
-        self.table_recipes.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_recipes.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table_recipes.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_recipes.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_recipes.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_recipes.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        enable_responsive_columns(self.table_recipes, (50, 210, 100, 55, 75, 85), flex_cols=(1,))
         self.table_recipes.verticalHeader().setVisible(False)
         self.table_recipes.cellChanged.connect(self._on_recipe_cell_changed)
         self._recipe_sorter = attach_three_state_sorting(self.table_recipes, default_col=0)
@@ -127,8 +123,7 @@ class RunTab(QWidget):
         self.table_settings = QTableWidget()
         self.table_settings.setColumnCount(2)
         self.table_settings.setHorizontalHeaderLabels(["Setting", "Value"])
-        self.table_settings.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_settings.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        enable_responsive_columns(self.table_settings, (190, 200), flex_cols=(1,))
         self.table_settings.verticalHeader().setVisible(False)
         self.table_settings.cellChanged.connect(self._on_setting_cell_changed)
         self._setting_sorter = attach_three_state_sorting(
