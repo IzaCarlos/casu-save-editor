@@ -77,6 +77,8 @@ def test_prosthetics():
     limb = {
         "dismembered": True,
         "bleedAmount": 15.0,
+        "skinHealth": 0.0,
+        "muscleHealth": 0.0,
         "prostheticInfo": {"hasProsthetic": False, "itemId": ""},
     }
     set_limb_prosthetic(limb, "steelprosthesis")
@@ -85,6 +87,8 @@ def test_prosthetics():
     assert limb["prostheticInfo"]["destroyItem"] == "scrapmetal"
     assert limb["dismembered"] is False
     assert limb["bleedAmount"] == 0.0
+    assert limb["skinHealth"] == 100.0
+    assert limb["muscleHealth"] == 100.0
 
     # Trunk/head (0, 1, 2) cannot receive prosthetics or dismemberment; forearm converts full chain
     limbs = [{"dismembered": False, "prostheticInfo": {"hasProsthetic": False, "itemId": ""}} for _ in range(15)]
@@ -439,7 +443,7 @@ def test_normalize_item_indices_and_free_slot():
     }
     assert find_free_slot(data["items"]) == 1
     normalize_item_indices(data)
-    # Canonical order: Slot 0 (sickle), Slot 2 (splint), Worn back (bigpack -> bandage inside it)
+    # Canonical order: Slot 0 (sickle), Slot 2 (splint), Worn back (bigpack > bandage inside it)
     assert [it["id"] for it in data["items"]] == ["sickle", "splint", "bigpack", "bandage"]
     assert [c["tag"] for c in data["itemComponents"]] == ["sk", "sp", "bp", "bd"]
 
@@ -476,6 +480,69 @@ def test_encumbrance_reduction_and_modded_liquid_capacity():
     set_liquid_stack(mod_item, mod_comp, [{"liquidId": "saline", "amount": 5000.0}])
     assert round(mod_item["condition"], 4) == 0.5
     assert get_liquid_state(mod_item, mod_comp)["capacity"] == 10000.0
+
+
+def test_modded_batteries_and_stump_prosthetics():
+    from core.item_meta import BATTERY_COMP_KEY, get_battery_state, set_battery_state
+    from core.modifier import apply_prosthetic_to_stump, repair_all_items
+
+    # Loose small/large batteries default to their own size, not mediumbattery
+    assert get_battery_state({"id": "smallbattery", "condition": 1.0}, {})["battery_type"] == "smallbattery"
+    assert get_battery_state({"id": "largebattery", "condition": 1.0}, {})["battery_type"] == "largebattery"
+
+    # Modded battery keeps custom type and maxCharge through edits and Repair All
+    mod_item = {"id": "mod_lasercutter", "condition": 0.4, "slot": 0, "wearSlot": None}
+    mod_comp = {BATTERY_COMP_KEY: {"batteryType": "fusioncell", "maxCharge": 650.0, "batteryWasFavourited": False}}
+    bstate = get_battery_state(mod_item, mod_comp)
+    assert bstate["battery_type"] == "fusioncell"
+    assert bstate["max_charge"] == 650.0
+
+    set_battery_state(mod_item, mod_comp, "fusioncell", 75.0)
+    assert mod_comp[BATTERY_COMP_KEY]["maxCharge"] == 650.0
+    assert abs(mod_item["condition"] - 0.75) < 1e-6
+
+    data = {"items": [mod_item], "itemComponents": [mod_comp]}
+    repair_all_items(data)
+    assert mod_comp[BATTERY_COMP_KEY]["batteryType"] == "fusioncell"
+    assert mod_comp[BATTERY_COMP_KEY]["maxCharge"] == 650.0
+    assert mod_item["condition"] == 1.0
+
+    # Stump-only prosthetic leaves healthy upper arm (3) intact while replacing forearm (4) + hand (5)
+    limbs = [{"dismembered": (i >= 4 and i <= 5), "bleedAmount": 5.0, "prostheticInfo": {"hasProsthetic": False, "itemId": ""}} for i in range(15)]
+    affected = apply_prosthetic_to_stump(limbs, 4, "mod_claw_arm")
+    assert affected == [4, 5]
+    assert limbs[3]["prostheticInfo"]["hasProsthetic"] is False
+    assert limbs[4]["prostheticInfo"]["itemId"] == "mod_claw_arm"
+    assert limbs[5]["prostheticInfo"]["itemId"] == "mod_claw_arm"
+
+
+def test_repair_all_preserves_custom_liquids_and_filters_wear_destinations():
+    from core.item_meta import WATER_COMP_KEY, get_liquid_state, get_available_destinations
+    from core.modifier import repair_all_items
+
+    # Saline IV bag holding custom redblood should refill with redblood, NOT overwrite to saline
+    bag = {"id": "saline", "condition": 0.4, "slot": 0, "wearSlot": None}
+    bag_comp = {WATER_COMP_KEY: {"stack": [{"liquidId": "redblood", "amount": 200.0}]}}
+    empty_bag = {"id": "saline", "condition": 0.0, "slot": 1, "wearSlot": None}
+    empty_comp = {WATER_COMP_KEY: {"stack": []}}
+
+    data = {"items": [bag, empty_bag], "itemComponents": [bag_comp, empty_comp]}
+    repair_all_items(data)
+
+    bag_state = get_liquid_state(bag, bag_comp)
+    assert len(bag_state["stack"]) == 1
+    assert bag_state["stack"][0]["liquidId"] == "redblood"
+    assert bag_state["total_amount"] == bag_state["capacity"] == 750.0
+
+    # Empty container still refills to its vanilla default (saline)
+    empty_state = get_liquid_state(empty_bag, empty_comp)
+    assert empty_state["stack"][0]["liquidId"] == "saline"
+    assert empty_state["total_amount"] == 750.0
+
+    # Trashbag cannot be worn directly on Belt
+    dests = get_available_destinations([{"id": "trashbag", "slot": 0, "wearSlot": None}], item_id="trashbag")
+    assert not any(d.get("wearSlot") == "belt" and d.get("container_idx") is None for d in dests)
+
 
 
 

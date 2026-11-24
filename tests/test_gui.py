@@ -363,7 +363,7 @@ def test_gui_limbs_inspector_and_custom_fields(qapp):
     tl.chk_broken.setChecked(True)
     assert data["limbs"][0]["broken"] is True
 
-    # Select Right Forearm (4) and attach prosthetic -> converts entire arm chain (3, 4, 5)
+    # Select Right Forearm (4) and attach prosthetic > converts entire arm chain (3, 4, 5)
     tl.table.selectRow(4)
     tl._on_selection_changed()
     assert tl.chk_dismembered.isEnabled() is True
@@ -505,7 +505,7 @@ def test_gui_paperdoll_species_and_selection(qapp):
     assert data["limbs"][7]["prostheticInfo"]["itemId"] == "peo"
     assert data["limbs"][8]["prostheticInfo"]["itemId"] == "peo"
 
-    # Amputation propagation: Upper right arm (3) -> forearm (4) + hand (5)
+    # Amputation propagation: Upper right arm (3) > forearm (4) + hand (5)
     win.tab_limbs.table.selectRow(3)
     win.tab_limbs._on_selection_changed()
     win.tab_limbs.chk_dismembered.setChecked(True)
@@ -562,7 +562,7 @@ def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
     assert water_icon.pixmap(20, 20).toImage().pixelColor(0, 0).alpha() == 0
     assert not get_liquid_icon("modded_mystery_liquid").isNull()
 
-    # Three-state sorting cycle: Asc -> Desc -> Default
+    # Three-state sorting cycle: Asc > Desc > Default
     win.tab_run._recipe_sorter._on_header_clicked(1)
     assert win.tab_run._recipe_sorter.sort_col == 1
     assert win.tab_run._recipe_sorter.sort_dir == Qt.SortOrder.AscendingOrder
@@ -588,7 +588,7 @@ def test_gui_swatch_components_run_tab_and_numeric_safety(qapp):
     assert "/ " in win.tab_items.lbl_total_weight.text()
     assert win.tab_items.lbl_total_weight.text().endswith(" u")
 
-    # Spawn Autofill disabled -> spawns empty/unloaded gun
+    # Spawn Autofill disabled > spawns empty/unloaded gun
     win.tab_items.chk_spawn_autofill.setChecked(False)
     r_idx = win.tab_items.combo_add_item.findText("rifle")
     win.tab_items.combo_add_item.setCurrentIndex(r_idx)
@@ -666,7 +666,7 @@ def test_gui_vanilla_controls_placeholders_empty_droplet_and_plushies(qapp):
     t._select_item_by_index(3)
     t._on_table_selection_changed()
     assert not t.frame_ins_plushie.isHidden()
-    assert t.combo_ins_plush.currentIndex() == 4  # -1 + 3 + 1 -> index 3 ("shark")
+    assert t.combo_ins_plush.currentIndex() == 4  # -1 + 3 + 1 > index 3 ("shark")
 
     # NoWheelComboBox ignores wheel scrolling
     cb = NoWheelComboBox()
@@ -845,7 +845,7 @@ def test_v120_tourniquet_border_settings_and_sliders(qapp, monkeypatch, tmp_path
     assert cfg_mod.get_preferences()["theme"] == "light"
     assert cfg_mod.get_preferences()["input_mode"] == "both"
 
-    # Slider <-> SpinBox bidirectional sync on Limbs & Overview
+    # Slider <> SpinBox bidirectional sync on Limbs & Overview
     win.tab_limbs.load_data({"items": [], "itemComponents": [], "limbs": limbs, "limbComponents": limb_comps, "body": {}})
     skin_parent = win.tab_limbs.spin_skin.parentWidget()
     skin_slider = skin_parent.findChild(NoWheelSlider)
@@ -941,7 +941,9 @@ def test_v121_tree_sliders_bounds_and_dirty_check(qapp, monkeypatch, tmp_path):
     assert win.tab_items._nodes_by_idx[p_idx].isExpanded()
     win.tab_items.table.repaint()
     assert "Modded items do not carry weight data" in win.tab_items.lbl_weight_help.toolTip()
+    assert "water/liquid containers" in win.tab_items.lbl_weight_help.toolTip()
     assert win.tab_items.lbl_weight_help.text() == "[?]"
+    assert "estimated from total / condition" in win.tab_items.lbl_ins_liq_info.toolTip()
 
     # 5. Responsive file drop placement: stacked below header when windowed, inline when wide
     win.resize(1200, 800)
@@ -1025,6 +1027,148 @@ def test_v122_bone_disloc_timers_immediate_paperdoll_and_column_resize(qapp):
     t_tree = win.tab_items.table
     total_w = sum(t_tree.columnWidth(c) for c in range(9))
     assert total_w >= t_tree.viewport().width() - 2
+
+
+def test_orphan_fix_save_blocker_stump_prosthetic_and_modded_battery(qapp, sample_save_data):
+    import json
+    from core.save_io import load_sv
+    from core.item_meta import BATTERY_COMP_KEY, get_orphaned_indices
+    from gui.items_orphans import build_safe_orphan_destinations, apply_orphan_destination
+
+    # 1. Orphan before a container moves cleanly inside container + save blocker blocks orphaned save
+    with tempfile.TemporaryDirectory() as tmpdir:
+        sv_path = os.path.join(tmpdir, "save.sv")
+        save_sv(sample_save_data, sv_path, backup=False)
+
+        data = json.loads(json.dumps(sample_save_data))
+        data["items"] = [
+            {"id": "splint", "condition": 1.0, "slot": -1, "wearSlot": None, "label": "", "favourited": False},
+            {"id": "bandage", "condition": 1.0, "slot": -1, "wearSlot": "back", "label": "", "favourited": False},
+            {"id": "bigpack", "condition": 1.0, "slot": -1, "wearSlot": "back", "label": "", "favourited": False},
+            {
+                "id": "mod_drill",
+                "condition": 0.5,
+                "slot": 0,
+                "wearSlot": None,
+                "label": "",
+                "favourited": False,
+            },
+        ]
+        data["itemComponents"] = [
+            {},
+            {},
+            {},
+            {BATTERY_COMP_KEY: {"batteryType": "plasma_cell", "maxCharge": 420.0, "batteryWasFavourited": False}},
+        ]
+        save_sv(data, sv_path, backup=False)
+
+        win = MainWindow()
+        win.load_file(sv_path, skip_confirm=True)
+        # Modify field so we verify file isn't overwritten while orphans remain
+        win.data["biome"] = 99
+        win._on_save()
+        reloaded = load_sv(sv_path)
+        assert reloaded["biome"] == sample_save_data["biome"]
+        assert "Save blocked" in win.status.currentMessage()
+
+        # Fixing orphans into bigpack puts them AFTER bigpack so 0 orphans remain, and save succeeds
+        orphans = get_orphaned_indices(win.data["items"])
+        assert len(orphans) == 2
+        dests = build_safe_orphan_destinations(win.data, orphans)
+        pack_dest = next(d for d in dests if d.get("mode") == "container")
+        rem = apply_orphan_destination(win.data, orphans, pack_dest)
+        assert rem == []
+        win._on_save()
+        reloaded_after = load_sv(sv_path)
+        assert reloaded_after["biome"] == 99
+        assert get_orphaned_indices(reloaded_after["items"]) == []
+
+        # 2. Modded battery shows custom type in inspector and preserves maxCharge
+        win.tab_items.load_data(win.data)
+        drill_idx = next(i for i, it in enumerate(win.data["items"]) if it["id"] == "mod_drill")
+        win.tab_items._select_item_by_index(drill_idx)
+        win.tab_items._on_table_selection_changed()
+        assert win.tab_items._resolve_inspector_battery_type() == "plasma_cell"
+        win.tab_items.spin_ins_bat_charge.setValue(80.0)
+        assert win.data["itemComponents"][drill_idx][BATTERY_COMP_KEY]["batteryType"] == "plasma_cell"
+        assert win.data["itemComponents"][drill_idx][BATTERY_COMP_KEY]["maxCharge"] == 420.0
+
+        # 3. Stump prosthetic UI & Attach to Dismembered preserve healthy upper arm
+        while len(win.data["limbs"]) < 15:
+            win.data["limbs"].append({"skinHealth": 100.0, "muscleHealth": 100.0, "dismembered": False, "prostheticInfo": {"hasProsthetic": False, "itemId": ""}})
+        for i in (3, 4, 5):
+            win.data["limbs"][i]["prostheticInfo"] = {"hasProsthetic": False, "itemId": ""}
+            win.data["limbs"][i]["dismembered"] = (i >= 4)
+        win.tab_limbs.load_data(win.data)
+        win.tab_limbs.table.selectRow(4)
+        win.tab_limbs._on_selection_changed()
+        win.tab_limbs.txt_pros_id.setText("mod_cyber_forearm")
+        # Chain mode applied first; reset [3] to test explicit Stump Only button & Attach to Dismembered
+        win.data["limbs"][3]["prostheticInfo"] = {"hasProsthetic": False, "itemId": ""}
+        win.tab_limbs._on_apply_prosthetic_stump()
+        assert win.data["limbs"][3]["prostheticInfo"]["hasProsthetic"] is False
+        assert win.data["limbs"][4]["prostheticInfo"]["itemId"] == "mod_cyber_forearm"
+        assert win.data["limbs"][5]["prostheticInfo"]["itemId"] == "mod_cyber_forearm"
+
+        win.data["limbs"][4]["prostheticInfo"] = {"hasProsthetic": False, "itemId": ""}
+        win.data["limbs"][4]["dismembered"] = True
+        win.tab_limbs.combo_quick_pros.setCurrentText("custom_mod_leg")
+        win.tab_limbs._on_attach_all_prosthetics()
+        assert win.data["limbs"][3]["prostheticInfo"]["hasProsthetic"] is False
+        assert win.data["limbs"][4]["prostheticInfo"]["itemId"] == "custom_mod_leg"
+
+        # 4. Selected QIcon uses identical untinted Selected/Normal pixmap + invalid wearable warning is accurate
+        from PyQt6.QtGui import QIcon
+        from PyQt6.QtCore import QSize
+        from gui.widgets import get_item_icon
+        icon = get_item_icon("trashbag")
+        assert not icon.isNull()
+        assert icon.pixmap(QSize(20, 20), QIcon.Mode.Selected).toImage() == icon.pixmap(QSize(20, 20), QIcon.Mode.Normal).toImage()
+
+        win.data["items"] = [{"id": "trashbag", "condition": 1.0, "slot": -1, "wearSlot": "belt", "label": "", "favourited": False}]
+        win.data["itemComponents"] = [{}]
+        win.tab_items.load_data(win.data)
+        win.tab_items._select_item_by_index(0)
+        win.tab_items._on_table_selection_changed()
+        assert "cannot be worn in that slot" in win.tab_items.lbl_ins_orphan_warn.text()
+        assert win.tab_items.combo_ins_dest.findText("Worn: Belt") == -1
+
+        # 5. Dismembering > attaching peo or un-dismembering syncs spinboxes, sliders, and restores 100% health
+        win.apply_preferences({"theme": "dark", "input_mode": "slider", "tab_animations": True, "confirm_actions": True})
+        from core.modifier import set_limb_dismembered
+        set_limb_dismembered(win.data["limbs"], 3, True)
+        win.tab_limbs.load_data(win.data)
+        win.tab_limbs.table.selectRow(5)  # Hand (0% skin/muscle)
+        win.tab_limbs._on_selection_changed()
+        assert win.tab_limbs.spin_skin.value() == 0.0
+        skin_slider = win.tab_limbs.spin_skin.parentWidget()._slider
+        assert skin_slider.value() == 0
+        win.tab_limbs.chk_dismembered.setChecked(False)
+        assert win.tab_limbs.spin_skin.value() == 100.0
+        assert win.tab_limbs.spin_muscle.value() == 100.0
+        assert skin_slider.value() == 1000
+
+        # Dismembered + peo restores 100% skin/muscle + unchecks chk_dismembered immediately
+        set_limb_dismembered(win.data["limbs"], 3, True)
+        win.tab_limbs.load_data(win.data)
+        win.tab_limbs.table.selectRow(5)
+        win.tab_limbs._on_selection_changed()
+        win.tab_limbs.combo_prosthetic.setCurrentIndex(3)  # peo
+        assert win.data["limbs"][4]["skinHealth"] == 100.0
+        assert win.data["limbs"][5]["muscleHealth"] == 100.0
+        assert win.tab_limbs.chk_dismembered.isChecked() is False
+        assert win.tab_limbs.spin_skin.value() == 100.0
+        assert skin_slider.value() == 1000
+
+        # 6. Slider click jumps directly to clicked track position
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtCore import Qt, QPoint
+        skin_slider.resize(200, 24)
+        QTest.mouseClick(skin_slider, Qt.MouseButton.LeftButton, pos=QPoint(40, 12))
+        assert 100 <= skin_slider.value() <= 350
+
+
+
 
 
 

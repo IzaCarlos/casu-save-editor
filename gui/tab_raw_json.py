@@ -200,16 +200,17 @@ class RawJsonTab(QWidget):
             return
 
         cursor = self.editor.textCursor()
-        document = self.editor.document()
+        doc = self.editor.document()
 
-        found = document.find(pattern, cursor)
+        found = doc.find(pattern, cursor)
         if found.isNull():
-            # wrap around to start
+            # missed from cursor, wrap around from the top
             cursor.setPosition(0)
-            found = document.find(pattern, cursor)
+            found = doc.find(pattern, cursor)
 
         if not found.isNull():
             self.editor.setTextCursor(found)
         else:
+            # TODO: use theme-aware semantic colors instead of hardcoded amber here
             self.lbl_status.setText(f"'{pattern}' not found.")
             self.lbl_status.setStyleSheet("color: #ff9800;")

@@ -20,6 +20,8 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QToolTip,
     QMessageBox,
+    QStyle,
+    QStyleOptionSlider,
 )
 from PyQt6.QtCore import Qt, QObject, QPoint, QRect, QEvent, QTimer, QElapsedTimer
 from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QPen, QImage, QCursor, QValidator
@@ -44,7 +46,7 @@ _PIXMAP_CACHE: dict[str, QPixmap] = {}
 
 
 def _animate_popup_in(popup) -> None:
-    """Subtle fade + downward settle when opening any dropdown or completer popup."""
+    # tiny 115ms drop+fade so combo/completer popups don't snap in starkly
     if popup is None or not popup.isVisible():
         return
     end_pos = popup.pos()
@@ -78,6 +80,7 @@ def _animate_popup_in(popup) -> None:
 class _PopupShowAnimator(QObject):
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Type.Show:
+            # wait one event tick so Qt finishes positioning popup geometry first
             QTimer.singleShot(0, lambda p=obj: _animate_popup_in(p))
         return False
 
@@ -90,7 +93,6 @@ def _attach_popup_animation(popup_widget) -> None:
 
 
 def confirm_dialog(parent, title: str, text: str, icon=QMessageBox.Icon.Question) -> bool:
-    """Styled QMessageBox confirmation with fade-in, respecting confirm_actions pref."""
     if not get_preferences().get("confirm_actions", True):
         return True
     msg = QMessageBox(parent)
@@ -124,11 +126,12 @@ class NoWheelComboBox(QComboBox):
         super().showPopup()
 
     def wheelEvent(self, event):
+        # ignore wheel while hovering closed combos inside scroll areas
         event.ignore()
 
 
 class NoOverscrollTableWidget(QTableWidget):
-    """Prevents wheel overscroll from leaking into parent scroll areas."""
+    # eats wheel events when the table actually scrolls so the outer tab doesn't jump around
 
     def __init__(self, parent=None, contain_when_empty: bool = False):
         super().__init__(parent)
@@ -147,7 +150,7 @@ NoTrapTableWidget = NoOverscrollTableWidget
 
 
 class SmoothScroller(QObject):
-    """Interpolates vertical wheel scrolling with OutCubic easing in pixel units."""
+    # pixel-based OutCubic wheel smoothing (Qt default row scrolling feels choppy on tall trees)
 
     def __init__(self, area: QAbstractScrollArea, contain_overscroll: bool = True):
         super().__init__(area)
@@ -366,7 +369,11 @@ def _scale_to_icon(pm: QPixmap, target: int = 20) -> QIcon:
     p = QPainter(canvas)
     p.drawPixmap((target - scaled.width()) // 2, (target - scaled.height()) // 2, scaled)
     p.end()
-    return QIcon(canvas)
+    # register untinted pixmap for Selected state once at cache time so Qt doesn't blue-tint rows
+    icon = QIcon()
+    icon.addPixmap(canvas, QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(canvas, QIcon.Mode.Selected, QIcon.State.Off)
+    return icon
 
 
 def get_item_icon(item_id: str) -> QIcon:
@@ -491,7 +498,7 @@ def setup_searchable_combo(combo: QComboBox, entries: list[str], icon_fn=None) -
 
 
 class ThreeStateSorter(QObject):
-    """Cycles column clicks through Ascending -> Descending -> Default order."""
+    # clicks cycle Asc > Desc > default save order
 
     def __init__(self, view, default_col: int = 0, on_reset=None):
         super().__init__(view)
@@ -547,7 +554,7 @@ def attach_three_state_sorting(view, default_col: int = 0, on_reset=None) -> Thr
 
 
 class NoOverscrollTreeWidget(QTreeWidget):
-    """QTreeWidget with contained overscroll, parent collapse toggles, and drag-drop."""
+    # tree widget with wheel overscroll lock, click-to-collapse, and item re-parenting drops
 
     def __init__(self, parent=None, on_item_dropped=None):
         super().__init__(parent)
@@ -636,8 +643,59 @@ class NoOverscrollTreeWidget(QTreeWidget):
 
 
 class NoWheelSlider(QSlider):
+    def __init__(self, orientation=Qt.Orientation.Horizontal, parent=None):
+        super().__init__(orientation, parent)
+        self._track_dragging = False
+
     def wheelEvent(self, event):
         event.ignore()
+
+    def _value_at_pos(self, pos) -> int:
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        groove = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderGroove, self)
+        handle = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self)
+        if self.orientation() == Qt.Orientation.Horizontal:
+            span = max(1, groove.width() - handle.width())
+            offset = pos.x() - (groove.x() + handle.width() // 2)
+        else:
+            span = max(1, groove.height() - handle.height())
+            offset = pos.y() - (groove.y() + handle.height() // 2)
+        return QStyle.sliderValueFromPosition(
+            self.minimum(),
+            self.maximum(),
+            offset,
+            span,
+            opt.upsideDown,
+        )
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            opt = QStyleOptionSlider()
+            self.initStyleOption(opt)
+            handle = self.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self)
+            if not handle.contains(event.pos()):
+                self._track_dragging = True
+                self.setSliderDown(True)
+                self.setValue(self._value_at_pos(event.pos()))
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._track_dragging:
+            self.setValue(self._value_at_pos(event.pos()))
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._track_dragging and event.button() == Qt.MouseButton.LeftButton:
+            self._track_dragging = False
+            self.setSliderDown(False)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 def make_slider_spin_control(
@@ -646,7 +704,7 @@ def make_slider_spin_control(
     slider_min: float | None = None,
     slider_max: float | None = None,
 ) -> QWidget:
-    """Wraps a bounded SpinBox/DoubleSpinBox with an optional synced QSlider + readout badge."""
+    # wraps SpinBox/DoubleSpinBox with an optional synced QSlider + percentage/value readout
     box = QWidget(parent)
     box.setProperty("_isSliderGroup", True)
     lay = QHBoxLayout(box)
@@ -751,7 +809,7 @@ def apply_input_mode_to_widget(root: QWidget, mode: str) -> None:
 
 
 class _ResponsiveHeaderController(QObject):
-    """Keeps Interactive columns filling the table viewport width on resize/maximize."""
+    # stretches flex cols proportionally on resize/maximize while staying user-resizable (non-persistent)
 
     def __init__(self, view, header: QHeaderView, default_widths: tuple[int, ...], flex_cols: tuple[int, ...]):
         super().__init__(view)

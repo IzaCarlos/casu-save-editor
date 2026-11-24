@@ -20,11 +20,13 @@ from PyQt6.QtCore import Qt, QTimer, QVariantAnimation, QEasingCurve, QElapsedTi
 from PyQt6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter, QCursor
 
 from core.constants import VERSION, safe_int
+from core.item_meta import get_orphaned_indices
 from core.save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
 from core.modifier import full_heal_everything
 from core.config import list_saves, get_save_directory, set_save_directory, get_preferences
 from gui.tab_overview import OverviewTab
 from gui.tab_items import ItemsTab
+from gui.items_orphans import format_orphan_summary
 from gui.tab_limbs import LimbsTab
 from gui.tab_run import RunTab
 from gui.tab_raw_json import RawJsonTab
@@ -34,7 +36,7 @@ from gui.widgets import NoWheelComboBox, apply_input_mode_to_widget, confirm_dia
 
 
 class _TabVeilOverlay(QWidget):
-    """Lightweight theme-matched veil fade over tab pages (avoids QGraphicsOpacityEffect jitter)."""
+    # theme-matched veil fade over tabs (QGraphicsOpacityEffect jittered on nested tables)
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -630,11 +632,38 @@ class MainWindow(QMainWindow):
                 self, "Save Not Found", f"No active game save found at:\n{path}\n\nStart a run in Casualties Unknown first."
             )
 
+    def _check_save_orphan_blocker(self) -> bool:
+        # block writing broken inventories until orphans are re-homed or deleted
+        orphans = get_orphaned_indices((self.data or {}).get("items") or [])
+        if not orphans:
+            return True
+
+        summary = format_orphan_summary(self.data, orphans)
+        self.status.showMessage(f"Save blocked: {len(orphans)} orphaned item(s) must be fixed first.", 5000)
+        if self.isVisible():
+            msg = QMessageBox(self)
+            msg.setIcon(QMessageBox.Icon.Warning)
+            msg.setWindowTitle("Save Blocked: Orphaned Items")
+            msg.setText(
+                f"Cannot save while {len(orphans)} item(s) have invalid slots or missing containers:\n\n"
+                f"{summary}\n\nFix or delete these orphaned items first."
+            )
+            btn_fix = msg.addButton("Open Fix Orphans...", QMessageBox.ButtonRole.AcceptRole)
+            msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+            msg.exec()
+            if msg.clickedButton() == btn_fix:
+                self.tabs.setCurrentIndex(1)
+                self.tab_items.load_data(self.data)
+                self.tab_items._on_fix_orphans()
+        return False
+
     def _on_save(self):
         if not self.current_path or not self.data:
             return
 
         if not self._sync_current_tab_data():
+            return
+        if not self._check_save_orphan_blocker():
             return
 
         try:
@@ -652,6 +681,8 @@ class MainWindow(QMainWindow):
             return
 
         if not self._sync_current_tab_data():
+            return
+        if not self._check_save_orphan_blocker():
             return
 
         path, _ = QFileDialog.getSaveFileName(

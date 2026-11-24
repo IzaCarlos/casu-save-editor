@@ -2,6 +2,8 @@ import os
 import json
 from core.constants import safe_int, safe_float, safe_bool
 
+# TODO: parse modded Assembly-CSharp / BepInEx item catalogs at runtime instead of guessing from .sv
+# for now it's fine but some items might be wildly innacurate
 METADATA_PATH = os.path.join(os.path.dirname(__file__), "item_metadata.json")
 with open(METADATA_PATH, "r", encoding="utf-8") as f:
     ITEM_METADATA = json.load(f)
@@ -14,11 +16,12 @@ CONTAINER_IDS = {
     "trashbag", "traumarig"
 }
 
+# session overrides when user toggles container detection for unknown modded items
 CUSTOM_CONTAINER_IDS = set()
 CUSTOM_NON_CONTAINER_IDS = set()
 DYNAMIC_CONTAINER_IDS = set()
 _MOD_LIQUID_CAPS: dict[str, float] = {}
-_INFERRED_ITEM_CAPS: dict[int, float] = {}
+_INFERRED_ITEM_CAPS: dict[int, float] = {}  # keyed by id(item) so unedited stacks don't forget their guess
 
 BATTERY_ITEM_IDS = {
     "aed", "autopump", "autozoomgoggles", "epda", "flashlight", "geigercounter",
@@ -92,6 +95,7 @@ LIQUID_IDS = [
     "urine", "vasopressin", "water", "woundglue", "yogurt"
 ]
 
+# as seen in raw JSON
 WATER_COMP_KEY = "WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 BATTERY_COMP_KEY = "BatteryItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 PAINKILLERS_COMP_KEY = "Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
@@ -190,7 +194,7 @@ GUN_DATA = {
         "magItem": "smallmagazine",
         "roundItem": "9mmround",
         "magCapacity": 17,
-        "defaultRacked": False,
+        "defaultRacked": False, # /shrug
     },
     "shotgun": {
         "ammoType": 2,
@@ -270,28 +274,29 @@ def is_wearable_in_slot(item_id: str, wear_slot: str, is_root: bool = False) -> 
         return False
     if item_id in ITEM_METADATA:
         return ITEM_METADATA[item_id].get("wearSlot") == wear_slot
-    # Modded item: if worn at the root of a wear slot, it's wearable
+    # modded gear isn't in ITEM_METADATA, so trust the save's wearSlot at root level
     return True
 
 
 def calculate_item_weight(item: dict) -> float:
+    # TODO: .sv doesn't store item stats, so modded items silently fall back to 1.0u
     item_id = str(item.get("id") or "")
     meta = get_item_meta(item_id)
     base_weight = safe_float(meta.get("weight", 1.0), 1.0, 0.0)
     scale = safe_bool(meta.get("scaleWeight", False))
     cond = safe_float(item.get("condition", 1.0), 1.0, 0.0, 1.0)
     if scale:
-        # Mathf.Lerp(0.1f, Stats.weight, condition)
+        # Unity uses Mathf.Lerp(0.1f, weight, condition)
         return round(0.1 + (base_weight - 0.1) * cond, 2)
     return round(base_weight, 2)
 
 
 def get_container_encumbrance_mult(item: dict, comp_dict: dict | None = None) -> tuple[float, bool]:
-    """Returns (encumberanceMult, is_known) for a container item."""
+    # returns (mult, is_known), gravbag turns weightless while powered
     item_id = str(item.get("id") or "")
     if item_id == "gravbag":
-        bstate = get_battery_state(item, comp_dict)
-        has_charge = bstate["has_battery"] and bstate["charge_pct"] > 0.0
+        bat_state = get_battery_state(item, comp_dict)
+        has_charge = bat_state["has_battery"] and bat_state["charge_pct"] > 0.0
         return (0.0 if has_charge else 1.0), True
     if item_id in CONTAINER_ENCUMBRANCE_MULT:
         return CONTAINER_ENCUMBRANCE_MULT[item_id], True
@@ -299,40 +304,40 @@ def get_container_encumbrance_mult(item: dict, comp_dict: dict | None = None) ->
 
 
 def calculate_total_encumbrance(data: dict) -> tuple[float, float, bool]:
-    """Matches Body.GetTotalEncumberance(); returns (effective, raw_sum, has_modded_estimates)."""
+    # mirrors Body.GetTotalEncumberance(), returns (effective, raw_sum, has_modded_estimates)
     items = (data or {}).get("items") or []
-    comps = (data or {}).get("itemComponents") or []
+    item_comps = (data or {}).get("itemComponents") or []
     hierarchy = analyze_item_hierarchy(items)
     container_mults: dict[int, float] = {}
     has_estimated = False
 
-    for h in hierarchy:
-        idx = h["index"]
-        it = items[idx]
-        if str(it.get("id") or "") not in ITEM_METADATA:
+    for node in hierarchy:
+        idx = node["index"]
+        item = items[idx]
+        if str(item.get("id") or "") not in ITEM_METADATA:
             has_estimated = True
-        if h["is_container"]:
-            cp = comps[idx] if idx < len(comps) else {}
-            mult, known = get_container_encumbrance_mult(it, cp)
+        if node["is_container"]:
+            comp = item_comps[idx] if idx < len(item_comps) else {}
+            mult, known = get_container_encumbrance_mult(item, comp)
             container_mults[idx] = mult
-            if not known and any(ch["parent_idx"] == idx for ch in hierarchy):
+            if not known and any(child["parent_idx"] == idx for child in hierarchy):
                 has_estimated = True
 
     effective = 0.0
     raw_sum = 0.0
-    for h in hierarchy:
-        w = h["weight"]
-        raw_sum += w
-        p_idx = h.get("parent_idx")
-        if p_idx is not None and p_idx in container_mults:
-            effective += w * container_mults[p_idx]
+    for node in hierarchy:
+        weight = node["weight"]
+        raw_sum += weight
+        parent_idx = node.get("parent_idx")
+        if parent_idx is not None and parent_idx in container_mults:
+            effective += weight * container_mults[parent_idx]
         else:
-            effective += w
+            effective += weight
     return round(effective, 2), round(raw_sum, 2), has_estimated
 
 
 def calculate_max_encumbrance(data: dict) -> float:
-    """Matches Body.cs maxEncumberance formula."""
+    # ported from Body.cs maxEncumberance calculation
     body = data.get("body") or {}
     skills = body.get("skills") or {}
     str_val = safe_int(skills.get("STR"), 10, 0, 999)
@@ -462,19 +467,21 @@ def get_orphaned_indices(items: list[dict]) -> list[int]:
     return [h["index"] for h in hierarchy if h["is_orphan"]]
 
 
-def get_available_destinations(items: list[dict]) -> list[dict]:
+def get_available_destinations(items: list[dict], item_id: str | None = None, self_idx: int | None = None) -> list[dict]:
     destinations = [
         {"label": s["label"], "slot": s["slot"], "wearSlot": None}
         for s in SLOT_DEFINITIONS
     ]
 
     hierarchy = analyze_item_hierarchy(items)
-    for h in hierarchy:
-        if h["is_container"] and not h["is_orphan"]:
-            idx = h["index"]
-            name = h["item_id"]
-            slot = h["slot"]
-            wear = h["wearSlot"]
+    for node in hierarchy:
+        if node["is_container"] and not node["is_orphan"]:
+            idx = node["index"]
+            if self_idx is not None and idx == self_idx:
+                continue
+            name = node["item_id"]
+            slot = node["slot"]
+            wear = node["wearSlot"]
             if slot >= 0:
                 slot_label = SLOT_NAMES.get(slot, f"Slot {slot}")
                 destinations.append({
@@ -492,15 +499,17 @@ def get_available_destinations(items: list[dict]) -> list[dict]:
                 })
 
     known_wears = set()
-    for lbl, wslot in WEAR_SLOT_DEFINITIONS:
-        known_wears.add(wslot)
-        destinations.append({"label": lbl, "slot": -1, "wearSlot": wslot})
+    for lbl, wear_slot in WEAR_SLOT_DEFINITIONS:
+        known_wears.add(wear_slot)
+        if item_id is None or is_wearable_in_slot(item_id, wear_slot, is_root=True):
+            destinations.append({"label": lbl, "slot": -1, "wearSlot": wear_slot})
 
-    for it in items:
-        w = it.get("wearSlot")
-        if w and w not in known_wears:
-            known_wears.add(w)
-            destinations.append({"label": f"Worn: {w.capitalize()}", "slot": -1, "wearSlot": w})
+    for item in items:
+        wear = item.get("wearSlot")
+        if wear and wear not in known_wears:
+            known_wears.add(wear)
+            if item_id is None or is_wearable_in_slot(item_id, wear, is_root=True):
+                destinations.append({"label": f"Worn: {wear.capitalize()}", "slot": -1, "wearSlot": wear})
 
     return destinations
 
@@ -585,20 +594,40 @@ def set_liquid_stack(item: dict, comp_dict: dict, stack: list[dict]) -> None:
     if prev_cap > 0.0:
         cap = max(prev_cap, total)
         _INFERRED_ITEM_CAPS[id(item)] = cap
+        # TODO: syncing condition from guessed capacity means emptying/refilling modded canteens drifts condition
         item["condition"] = max(0.0, min(1.0, total / cap))
     else:
         item["condition"] = 1.0 if total > 0.0 else 0.0
 
 
-def refill_liquid(item: dict, comp_dict: dict) -> None:
+def refill_liquid(item: dict, comp_dict: dict, preserve_contents: bool = False) -> None:
     item_id = item.get("id", "")
     meta = get_item_meta(item_id)
+    if preserve_contents:
+        liq_state = get_liquid_state(item, comp_dict)
+        stack = liq_state["stack"]
+        total = liq_state["total_amount"]
+        cap = float(meta["capacity"]) if "capacity" in meta else (liq_state["capacity"] or 100.0)
+        if stack and total > 0.0:
+            # keep custom liquids (e.g. blood inside a saline bag) instead of overwriting back to prefab defaults
+            if cap > total:
+                scale = cap / total
+                scaled = [{"liquidId": s["liquidId"], "amount": round(s["amount"] * scale, 2)} for s in stack]
+                diff = round(cap - sum(s["amount"] for s in scaled), 2)
+                if scaled:
+                    scaled[0]["amount"] = max(0.0, round(scaled[0]["amount"] + diff, 2))
+                set_liquid_stack(item, comp_dict, scaled)
+            else:
+                set_liquid_stack(item, comp_dict, stack)
+            return
+
     def_contents = meta.get("defaultContents", [])
     if not def_contents:
-        lstate = get_liquid_state(item, comp_dict)
-        cap = float(meta["capacity"]) if "capacity" in meta else (lstate["capacity"] or 100.0)
-        if "capacity" not in meta and lstate["stack"]:
-            stack = [dict(s) for s in lstate["stack"]]
+        liq_state = get_liquid_state(item, comp_dict)
+        # TODO: fallback 100ml cap when empty/modded (game prefabs vary wildly)
+        cap = float(meta["capacity"]) if "capacity" in meta else (liq_state["capacity"] or 100.0)
+        if "capacity" not in meta and liq_state["stack"]:
+            stack = [dict(s) for s in liq_state["stack"]]
             rem = max(0.0, cap - sum(s["amount"] for s in stack))
             stack[0]["amount"] += rem
             def_contents = stack
@@ -608,37 +637,67 @@ def refill_liquid(item: dict, comp_dict: dict) -> None:
     set_liquid_stack(item, comp_dict, def_contents)
 
 
+def default_battery_for_item(item_id: str) -> str:
+    if item_id in BATTERY_CHARGES:
+        return item_id
+    if item_id == "gravbag":
+        return "largebattery"
+    meta = get_item_meta(item_id)
+    if meta.get("defaultBattery"):
+        return str(meta["defaultBattery"])
+    return "mediumbattery"
+
+
 def get_battery_state(item: dict, comp_dict: dict | None) -> dict:
     item_id = item.get("id", "")
     if not is_battery_item(item_id, comp_dict):
         return {"is_battery": False, "battery_type": "", "max_charge": 0.0, "charge_pct": 0.0, "has_battery": False}
 
-    b_type = "largebattery" if item_id == "gravbag" else "mediumbattery"
-    max_charge = BATTERY_CHARGES.get(b_type, 100.0)
+    bat_type = default_battery_for_item(item_id)
+    max_charge = BATTERY_CHARGES.get(bat_type, 100.0)
 
-    if comp_dict and BATTERY_COMP_KEY in comp_dict:
-        b_data = comp_dict[BATTERY_COMP_KEY]
-        b_type = b_data.get("batteryType", b_type)
-        max_charge = float(b_data.get("maxCharge", BATTERY_CHARGES.get(b_type, 100.0)))
+    if comp_dict and BATTERY_COMP_KEY in comp_dict and isinstance(comp_dict[BATTERY_COMP_KEY], dict):
+        bat_data = comp_dict[BATTERY_COMP_KEY]
+        if "batteryType" in bat_data:
+            bat_type = str(bat_data.get("batteryType") or "")
+        fallback_max = BATTERY_CHARGES.get(bat_type, 100.0) if bat_type else 0.0
+        max_charge = safe_float(bat_data.get("maxCharge", fallback_max), fallback_max, 0.0)
 
-    cond = float(item.get("condition", 1.0))
-    has_b = bool(b_type and b_type != "")
+    cond = safe_float(item.get("condition", 1.0), 1.0, 0.0, 1.0)
+    has_battery = bool(bat_type)
     return {
         "is_battery": True,
-        "battery_type": b_type,
+        "battery_type": bat_type,
         "max_charge": max_charge,
         "charge_pct": cond * 100.0,
-        "has_battery": has_b,
+        "has_battery": has_battery,
     }
 
 
-def set_battery_state(item: dict, comp_dict: dict, battery_type: str, charge_pct: float) -> None:
-    if BATTERY_COMP_KEY not in comp_dict:
+def set_battery_state(
+    item: dict,
+    comp_dict: dict,
+    battery_type: str,
+    charge_pct: float,
+    max_charge: float | None = None,
+) -> None:
+    if BATTERY_COMP_KEY not in comp_dict or not isinstance(comp_dict[BATTERY_COMP_KEY], dict):
         comp_dict[BATTERY_COMP_KEY] = {}
 
-    max_ch = BATTERY_CHARGES.get(battery_type, 100.0) if battery_type else 0.0
+    bat_type = (battery_type or "").strip()
+    existing_max = comp_dict[BATTERY_COMP_KEY].get("maxCharge")
+    if max_charge is not None:
+        max_ch = safe_float(max_charge, 100.0, 0.0)
+    elif not bat_type:
+        max_ch = 0.0
+    elif bat_type in BATTERY_CHARGES:
+        max_ch = BATTERY_CHARGES[bat_type]
+    else:
+        # preserve modded battery's stored capacity if it's already in the save
+        max_ch = safe_float(existing_max, 100.0, 0.0) if existing_max is not None else 100.0
+
     comp_dict[BATTERY_COMP_KEY].update({
-        "batteryType": battery_type,
+        "batteryType": bat_type,
         "maxCharge": max_ch,
         "batteryWasFavourited": False,
     })
@@ -791,13 +850,13 @@ def set_gun_state(
 
 
 def refill_gun(item: dict, comp_dict: dict) -> None:
-    gstate = get_gun_state(item, comp_dict)
-    has_mag = (gstate["feed_type"] == "Mag")
+    gun_state = get_gun_state(item, comp_dict)
+    has_mag = (gun_state["feed_type"] == "Mag")
     set_gun_state(
         item,
         comp_dict,
         has_mag=has_mag,
-        rounds_in_mag=gstate["mag_capacity"],
+        rounds_in_mag=gun_state["mag_capacity"],
         round_in_chamber=0,
         safe=False,
         racked=True,

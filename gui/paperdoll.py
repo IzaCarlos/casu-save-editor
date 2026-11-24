@@ -6,20 +6,20 @@ from PyQt6.QtGui import QPainter, QPixmap, QColor, QImage, QTransform
 from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool
 from gui.widgets import get_paperdoll_pixmap, get_wound_pixmap
 
-# Exact SampleScene.unity WoundView coordinates divided by 3.0 (native pixel space, Y flipped down)
+# SampleScene.unity WoundView coordinates divided by 3.0 (native pixel space, Y flipped down)
 # Origin (0, 0) is Unity UI center; virtual canvas is x in [-118, +118], y in [-106, +98] (236x204)
 _LIMB_LAYOUT = [
     (0, 0.0, -79.5, "headmiddle.png", "headoutline.png", False),
     (1, 0.0, -41.5, "thoraxmiddle.png", "thoraxoutline.png", False),
     (2, 0.0, -10.0, "abdomenmiddle.png", "abdomenoutline.png", False),
-    # Right side (viewer's left)
+    # Right side (viewer left)
     (3, -32.0, -46.5, "armmiddle.png", "armoutline.png", False),
     (4, -67.0, -43.5, "forearmmiddle.png", "forearmoutline.png", False),
     (5, -97.5, -43.5, "handmiddle.png", "handoutline.png", False),
     (9, -15.5, 22.0, "thighmiddle.png", "thighoutline.png", False),
     (10, -16.0, 53.5, "crusmiddle.png", "crusoutline.png", False),
     (11, -16.0, 78.0, "footmiddle.png", "footoutline.png", False),
-    # Left side (viewer's right, mirrored)
+    # Left side (viewing right, mirrored)
     (6, 32.0, -46.5, "armmiddle.png", "armoutline.png", True),
     (7, 67.0, -43.5, "forearmmiddle.png", "forearmoutline.png", True),
     (8, 97.5, -43.5, "handmiddle.png", "handoutline.png", True),
@@ -29,9 +29,9 @@ _LIMB_LAYOUT = [
 ]
 
 _SPECIES_HEADS = {
-    0: ("headmiddle.png", "headoutline.png"),
-    1: ("milkheadmiddle.png", "milkheadouter.png"),
-    2: ("headmiddledune.png", "headouterdune.png"),
+    0: ("headmiddle.png", "headoutline.png"),       # Expie
+    1: ("milkheadmiddle.png", "milkheadouter.png"), # Milky
+    2: ("headmiddledune.png", "headouterdune.png"), # Dune
 }
 
 
@@ -47,7 +47,7 @@ def _tint_pixmap(pm: QPixmap, color: QColor) -> QPixmap:
 
 
 def _tint_pixmap_multiply(pm: QPixmap, color: QColor) -> QPixmap:
-    """Tints white fills via Multiply while preserving dark/black outlines and alpha."""
+    # multiply keeps dark outlines + transparency intact while dyeing the white fill
     if pm.isNull():
         return pm
     img = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
@@ -70,7 +70,7 @@ _BLEED_STOPS = (
 
 
 def _bleed_gradient_color(bleed: float) -> QColor:
-    """Matches SampleScene.unity WoundView.bleedGradient (t = bleed * 0.01)."""
+    # copied from SampleScene.unity WoundView.bleedGradient (t = bleed * 0.01)
     t = max(0.0, min(1.0, bleed * 0.01))
     if t <= _BLEED_STOPS[0][0]:
         r, g, b = _BLEED_STOPS[0][1]
@@ -102,6 +102,7 @@ class PaperdollWidget(QWidget):
         self._phase: float = 0.0
         self._flash: list[float] = [0.0] * 15
         self._lerp: list[float] = [0.0] * 15
+        # about 30fps tick just for low-muscle/pain shudder and hover glow, stops when hidden
         self._anim_timer = QTimer(self)
         self._anim_timer.setInterval(33)
         self._anim_timer.timeout.connect(self._tick_anim)
@@ -138,7 +139,7 @@ class PaperdollWidget(QWidget):
                 self._lerp[i] = target
                 needs_repaint = True
             if not safe_bool(limb.get("dismembered")):
-                if safe_float(limb.get("muscleHealth"), 100.0) < 10.0 or safe_float(limb.get("pain"), 0.0) > 1.0:
+                if safe_float(limb.get("muscleHealth"), 100.0) < 10.0 or safe_float(limb.get("pain"), 0.0) > 10.0:
                     needs_repaint = True
         if needs_repaint:
             self.update()
@@ -174,7 +175,7 @@ class PaperdollWidget(QWidget):
             outline = QColor(248, 113, 113, 150) if idx == self.selected_limb else QColor(100, 116, 139, 95)
             return fill, outline
 
-        # Match in-game WoundView.cs coloring + muscle < 10 PingPong flash (no purple infection tint)
+        # Match in-game WoundView.cs coloring + muscleHealth < 10 PingPong flash
         if has_pros:
             pr = safe_float(pros_info.get("r"), 0.0, 0.0, 1.0)
             pg = safe_float(pros_info.get("g"), 0.0, 0.0, 1.0)
@@ -206,7 +207,7 @@ class PaperdollWidget(QWidget):
         return fill, outline
 
     def _tourniquet_tint(self, idx: int) -> QColor | None:
-        """Returns tourniquet overlay tint if TourniquetScript or blockedBleeding applies to this limb."""
+        # tourniquet overlay tint from TourniquetScript / blockedBleeding
         if not (0 <= idx < len(self.limbs)) or safe_bool(self.limbs[idx].get("dismembered")):
             return None
         comp = self.limb_components[idx] if idx < len(self.limb_components) and isinstance(self.limb_components[idx], dict) else {}
@@ -228,7 +229,7 @@ class PaperdollWidget(QWidget):
         return safe_bool(self.limbs[idx].get("splinted"))
 
     def _collect_wound_icons(self, limb: dict) -> list[tuple[str, QColor]]:
-        """Matches WoundView.cs vanilla limb icon sprites & tints (no modded icons)."""
+        # TODO: modded prosthetics only show tint/name, no custom sprite lookup from DLLs
         if safe_bool(limb.get("dismembered")):
             return []
         icons: list[tuple[str, QColor]] = []
@@ -277,7 +278,7 @@ class PaperdollWidget(QWidget):
         return icons
 
     def _content_bounds(self) -> tuple[float, float, float, float]:
-        """Virtual bounding box of the current species paperdoll (for adaptive scaling without clipping)."""
+        # virtual bounding box per species so dune's big ass head doesn't clip at the top
         min_x, max_x = 1e9, -1e9
         min_y, max_y = 1e9, -1e9
         for idx, vx, vy, mid_name, out_name, _ in _LIMB_LAYOUT:
@@ -344,8 +345,13 @@ class PaperdollWidget(QWidget):
 
             jx, jy = 0.0, 0.0
             pain = safe_float(limb.get("pain"), 0.0, 0.0)
-            if pain > 1.0 and not safe_bool(limb.get("dismembered")) and self.isVisible():
-                mag = min(2.2, pain * 0.02) * scale
+            muscle = safe_float(limb.get("muscleHealth"), 100.0, 0.0, 100.0)
+            if not safe_bool(limb.get("dismembered")) and self.isVisible() and (pain > 10.0 or muscle < 10.0):
+                # keep tremor subtle so limbs shiver under heavy pain instead of vibrating all over the canvas
+                mag = max(
+                    min(0.8, max(0.0, pain - 10.0) * 0.008),
+                    0.45 if muscle < 10.0 else 0.0,
+                ) * scale
                 jx = random.uniform(-mag, mag)
                 jy = random.uniform(-mag, mag)
 
@@ -385,7 +391,7 @@ class PaperdollWidget(QWidget):
                     sp_rect = QRect(round(cx - sp_w * 0.5), round(cy - sp_h * 0.5), sp_w, sp_h)
                     painter.drawPixmap(sp_rect, _tint_pixmap_multiply(pm_sp, QColor(255, 255, 255, 255)))
 
-        # Overlay vanilla WoundView status icons above all limbs (Unity +Y up -> Qt -Y, bottom-left to top-right)
+        # overlay vanilla WoundView status icons above all limbs (Unity +Y up > Qt -Y, bottom-left to top-right)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         for idx, (cx, cy) in centers.items():
             if idx >= len(self.limbs):

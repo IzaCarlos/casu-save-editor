@@ -1,13 +1,12 @@
 import math
 
-# casu-save-editor constants
-# version format: RELEASE.MAJOR.MINOR.PATCH (1 = indev)
-VERSION = "1.23.2.0"
+# CAS:U Save editor constants
+VERSION = "1.25.2.0"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647
 
-# Item.ColorSwatches from Item.cs (8 swatches, 0 = default white)
+# Item.ColorSwatches from Item.cs (0 = default white)
 SWATCH_COLORS = [
     (255, 255, 255),
     (128, 128, 128),

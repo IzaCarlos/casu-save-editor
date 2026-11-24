@@ -1,4 +1,5 @@
-# Extracted from Liquids.Registry
+# Vanilla liquid RGB table dumped from Liquids.Registry
+# Anything modded or missing here gets hashed deterministically into HSV over in gui/widgets.py
 LIQUID_COLORS = {
     'alcohol': (118, 230, 103),
     'alienblood': (255, 235, 18),

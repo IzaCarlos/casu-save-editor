@@ -8,6 +8,7 @@ from core.item_meta import (
     get_item_meta,
     get_battery_state,
     set_battery_state,
+    default_battery_for_item,
     get_magazine_state,
     set_magazine_state,
     refill_magazine,
@@ -148,7 +149,7 @@ def set_limb_splint(data: dict, idx: int, splint_item: str, condition: float = 1
     while len(limb_comps) < len(limbs):
         limb_comps.append({})
 
-    # Game forbids SplintLimb on Head (0) or Thorax/vital (1)
+    # head (0) and thorax (1) can't take splints in-game
     if idx <= 1 or not splint_item:
         clear_limb_splints(limb_comps, [idx])
         if "splinted" in limbs[idx]:
@@ -156,6 +157,7 @@ def set_limb_splint(data: dict, idx: int, splint_item: str, condition: float = 1
         return
 
     cond = max(0.01, min(1.0, float(condition)))
+    # TODO: drain rate is hardcoded for vanilla splint vs carcasssplint, modded splints fall back to 0.015
     loss = 0.036 if splint_item == "carcasssplint" else 0.015
     if not isinstance(limb_comps[idx], dict):
         limb_comps[idx] = {}
@@ -165,6 +167,7 @@ def set_limb_splint(data: dict, idx: int, splint_item: str, condition: float = 1
         "item": splint_item,
     }
     if "splinted" in limbs[idx]:
+        # game mostly keys off SplintLimb presence on load, keep bool synced anyway
         limbs[idx]["splinted"] = True
 
 
@@ -195,15 +198,15 @@ def heal_limbs(data: dict) -> None:
 
 
 LIMB_CHAINS = (
-    (3, 4, 5),     # Right arm: upper arm -> forearm -> hand
-    (6, 7, 8),     # Left arm: upper arm -> forearm -> hand
-    (9, 10, 11),   # Right leg: thigh -> crus -> foot
-    (12, 13, 14),  # Left leg: thigh -> crus -> foot
+    (3, 4, 5),     # right arm: upper > forearm > hand
+    (6, 7, 8),     # left arm: upper > forearm > hand
+    (9, 10, 11),   # right leg: thigh > crus > foot
+    (12, 13, 14),  # left leg: thigh > crus > foot
 )
 
 
 def get_lower_limb_indices(idx: int) -> list[int]:
-    """Returns idx and all distal child limbs in its chain (matches TourniquetScript.GetLowerLimbs)."""
+    # idx + distal child limbs (mirrors TourniquetScript.GetLowerLimbs)
     for chain in LIMB_CHAINS:
         if idx in chain:
             pos = chain.index(idx)
@@ -212,7 +215,7 @@ def get_lower_limb_indices(idx: int) -> list[int]:
 
 
 def get_parent_limb_indices(idx: int) -> list[int]:
-    """Returns proximal parent limbs up to idx (inclusive)."""
+    # proximal parents down to idx
     for chain in LIMB_CHAINS:
         if idx in chain:
             pos = chain.index(idx)
@@ -236,6 +239,7 @@ def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
         if prosthetic_id in _PROSTHETIC_PRESETS:
             force, armor, destroy_id, app_path, holes, r, g, b = _PROSTHETIC_PRESETS[prosthetic_id]
         else:
+            # modded prosthetic: reuse old JSON stats since we don't know its prefab
             force = float(prev.get("forceChange", 0.2))
             armor = float(prev.get("armorChange", 0.0))
             destroy_id = prosthetic_id
@@ -258,6 +262,11 @@ def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
         }
         limb["dismembered"] = False
         limb["bleedAmount"] = 0.0
+        # attaching a prosthetic replaces dead/amputated segments so health isn't stuck at 0%
+        if limb.get("skinHealth", 0.0) <= 0.0:
+            limb["skinHealth"] = 100.0
+        if limb.get("muscleHealth", 0.0) <= 0.0:
+            limb["muscleHealth"] = 100.0
     else:
         limb["prostheticInfo"] = {
             "hasProsthetic": False,
@@ -274,7 +283,7 @@ def set_limb_prosthetic(limb: dict, prosthetic_id: str) -> None:
 
 
 def apply_prosthetic_to_limb(limbs: list[dict], idx: int, prosthetic_id: str) -> list[int]:
-    """Attaches or removes a prosthetic across the whole arm/leg chain (trunk/head 0..2 cannot have prosthetics)."""
+    # prosthetics cover the whole arm/leg chain; head/trunk (0..2) can't take them
     if idx <= 2 or not (0 <= idx < len(limbs)):
         return []
     chain = next((c for c in LIMB_CHAINS if idx in c), None)
@@ -286,8 +295,18 @@ def apply_prosthetic_to_limb(limbs: list[dict], idx: int, prosthetic_id: str) ->
     return affected
 
 
+def apply_prosthetic_to_stump(limbs: list[dict], idx: int, prosthetic_id: str) -> list[int]:
+    # attaches/removes on idx and distal segments only so intact upper arms/thighs stay natural (modded/partial prosthetics)
+    if idx <= 2 or not (0 <= idx < len(limbs)):
+        return []
+    affected = [i for i in get_lower_limb_indices(idx) if 0 <= i < len(limbs)]
+    for i in affected:
+        set_limb_prosthetic(limbs[i], prosthetic_id)
+    return affected
+
+
 def set_limb_dismembered(limbs: list[dict], idx: int, dismembered: bool) -> list[int]:
-    """Amputates idx and all distal child limbs (head/thorax/abdomen 0..2 cannot be dismembered)."""
+    # cutting a parent cascades down the chain; restoring a child pulls parents back (0..2 locked)
     if not (0 <= idx < len(limbs)):
         return []
     if idx <= 2:
@@ -306,7 +325,6 @@ def set_limb_dismembered(limbs: list[dict], idx: int, dismembered: bool) -> list
                 limb["skinHealth"] = 0.0
                 limb["bleedAmount"] = 0.0
         return affected
-    # Reattaching a distal limb also reattaches any dismembered parent limbs above it
     affected = [i for i in get_parent_limb_indices(idx) if 0 <= i < len(limbs)]
     for i in affected:
         limbs[i]["dismembered"] = False
@@ -324,21 +342,21 @@ def full_heal_everything(data: dict) -> None:
 
 def repair_all_items(data: dict) -> None:
     items = data.get("items", [])
-    comps = data.get("itemComponents", [])
-    for i, item in enumerate(items):
+    item_comps = data.get("itemComponents", [])
+    for idx, item in enumerate(items):
         item["condition"] = 1.0
-        comp = comps[i] if i < len(comps) else {}
+        comp_dict = item_comps[idx] if idx < len(item_comps) else {}
         item_id = item.get("id", "")
-        if is_liquid_container(item_id, comp):
-            refill_liquid(item, comp)
-        elif is_battery_item(item_id, comp):
-            b_state = get_battery_state(item, comp)
-            b_type = b_state["battery_type"] or ("largebattery" if item_id == "gravbag" else "mediumbattery")
-            set_battery_state(item, comp, b_type, 100.0)
-        elif is_magazine_item(item_id, comp):
-            refill_magazine(item, comp)
-        elif is_gun_item(item_id, comp):
-            refill_gun(item, comp)
+        if is_liquid_container(item_id, comp_dict):
+            refill_liquid(item, comp_dict, preserve_contents=True)
+        elif is_battery_item(item_id, comp_dict):
+            bat_state = get_battery_state(item, comp_dict)
+            bat_type = bat_state["battery_type"] or default_battery_for_item(item_id)
+            set_battery_state(item, comp_dict, bat_type, 100.0, max_charge=bat_state.get("max_charge") or None)
+        elif is_magazine_item(item_id, comp_dict):
+            refill_magazine(item, comp_dict)
+        elif is_gun_item(item_id, comp_dict):
+            refill_gun(item, comp_dict)
 
 
 def add_item(
@@ -367,33 +385,34 @@ def add_item(
         "swatch": swatch,
     }
 
-    comp = {}
+    comp_dict = {}
     if is_liquid_container(item_id):
         if liquid_stack is not None:
             stack = liquid_stack
         else:
             stack = meta.get("defaultContents", [])
             if not stack:
+                # TODO: modded liquid containers lack defaultContents/capacity in metadata; 100ml water is a guess
                 def_liq = meta.get("defaultLiquid", "water")
                 cap = float(meta.get("capacity", 100.0))
                 stack = [{"liquidId": def_liq, "amount": cap}]
-        set_liquid_stack(new_item, comp, stack)
+        set_liquid_stack(new_item, comp_dict, stack)
     elif is_battery_item(item_id):
-        b_type = battery_type if battery_type is not None else ("largebattery" if item_id == "gravbag" else "mediumbattery")
-        set_battery_state(new_item, comp, b_type, condition * 100.0)
+        bat_type = battery_type if battery_type is not None else default_battery_for_item(item_id)
+        set_battery_state(new_item, comp_dict, bat_type, condition * 100.0)
     elif is_magazine_item(item_id):
-        refill_magazine(new_item, comp)
+        refill_magazine(new_item, comp_dict)
         if ammo_rounds is not None:
-            set_magazine_state(new_item, comp, rounds=ammo_rounds)
+            set_magazine_state(new_item, comp_dict, rounds=ammo_rounds)
     elif is_gun_item(item_id):
-        refill_gun(new_item, comp)
+        refill_gun(new_item, comp_dict)
         if has_mag is not None or rounds_in_mag is not None or round_in_chamber != 0:
-            gstate = get_gun_state(new_item, comp)
-            hm = has_mag if has_mag is not None else gstate["has_mag"]
-            rm = rounds_in_mag if rounds_in_mag is not None else gstate["rounds_in_mag"]
+            gun_state = get_gun_state(new_item, comp_dict)
+            hm = has_mag if has_mag is not None else gun_state["has_mag"]
+            rm = rounds_in_mag if rounds_in_mag is not None else gun_state["rounds_in_mag"]
             set_gun_state(
                 new_item,
-                comp,
+                comp_dict,
                 has_mag=hm,
                 rounds_in_mag=rm,
                 round_in_chamber=round_in_chamber,
@@ -402,16 +421,16 @@ def add_item(
             )
 
     data.setdefault("items", []).append(new_item)
-    data.setdefault("itemComponents", []).append(comp)
+    data.setdefault("itemComponents", []).append(comp_dict)
     normalize_item_indices(data)
     return new_item
 
 
 def find_free_slot(items: list[dict]) -> int | None:
     used = {
-        s for it in items
-        if isinstance(it, dict)
-        and isinstance((s := it.get("slot")), int)
+        s for item in items
+        if isinstance(item, dict)
+        and isinstance((s := item.get("slot")), int)
         and not isinstance(s, bool)
         and s >= 0
     }
@@ -422,13 +441,13 @@ def find_free_slot(items: list[dict]) -> int | None:
 
 
 def normalize_item_indices(data: dict) -> None:
-    """Reorders items & itemComponents into canonical SaveSystem.SaveGame() order."""
+    # keeps items & itemComponents in SaveSystem.SaveGame() serialization order
     items = data.get("items")
     if not isinstance(items, list) or len(items) <= 1:
         return
-    comps = data.setdefault("itemComponents", [])
-    while len(comps) < len(items):
-        comps.append({})
+    item_comps = data.setdefault("itemComponents", [])
+    while len(item_comps) < len(items):
+        item_comps.append({})
 
     hierarchy = analyze_item_hierarchy(items)
     children_of: dict[int, list[int]] = {}
@@ -436,16 +455,16 @@ def normalize_item_indices(data: dict) -> None:
     worn_roots: list[tuple[int, str]] = []
     orphans: list[int] = []
 
-    for h in hierarchy:
-        idx = h["index"]
-        if h["is_orphan"]:
+    for node in hierarchy:
+        idx = node["index"]
+        if node["is_orphan"]:
             orphans.append(idx)
-        elif h["depth"] > 0 and h["parent_idx"] is not None:
-            children_of.setdefault(h["parent_idx"], []).append(idx)
-        elif h["slot"] >= 0:
-            held_roots.append((h["slot"], idx))
+        elif node["depth"] > 0 and node["parent_idx"] is not None:
+            children_of.setdefault(node["parent_idx"], []).append(idx)
+        elif node["slot"] >= 0:
+            held_roots.append((node["slot"], idx))
         else:
-            worn_roots.append((idx, str(h.get("wearSlot") or "")))
+            worn_roots.append((idx, str(node.get("wearSlot") or "")))
 
     held_roots.sort(key=lambda pair: (pair[0], pair[1]))
     wear_rank = {w: i for i, (_, w) in enumerate(WEAR_SLOT_DEFINITIONS)}
@@ -462,15 +481,15 @@ def normalize_item_indices(data: dict) -> None:
 
     if len(order) == len(items):
         data["items"] = [items[i] for i in order]
-        data["itemComponents"] = [comps[i] for i in order]
+        data["itemComponents"] = [item_comps[i] for i in order]
 
 
 def remove_item(data: dict, index: int) -> bool:
     items = data.get("items", [])
-    comps = data.get("itemComponents", [])
+    item_comps = data.get("itemComponents", [])
     if 0 <= index < len(items):
         items.pop(index)
-        if index < len(comps):
-            comps.pop(index)
+        if index < len(item_comps):
+            item_comps.pop(index)
         return True
     return False

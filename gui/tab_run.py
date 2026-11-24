@@ -180,10 +180,11 @@ class RunTab(QWidget):
 
             for row in range(count):
                 if row < len(RECIPES):
-                    rid, cat, req_int = RECIPES[row]
+                    recipe_id, cat, req_int = RECIPES[row]
                     tip = ""
                 else:
-                    rid = f"Extra Recipe #{row} (Modded - unnamed in .sv)"
+                    # TODO: modded recipes only leave (unlocked, int_req) behind in savedRecipeData; grab names if modloader bridge gets added
+                    recipe_id = f"Extra Recipe #{row} (Modded - unnamed in .sv)"
                     cat = "Modded"
                     req_int = 0
                     tip = ".sv only stores (unlocked, INT) by index; mod recipe names live in the mod DLL"
@@ -198,10 +199,10 @@ class RunTab(QWidget):
                 idx_item.setFlags(idx_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.table_recipes.setItem(row, 0, idx_item)
 
-                name_item = QTableWidgetItem(rid)
-                icon = get_liquid_icon(rid) if rid.lower() in LIQUID_COLORS else get_item_icon(rid)
+                name_item = QTableWidgetItem(recipe_id)
+                icon = get_liquid_icon(recipe_id) if recipe_id.lower() in LIQUID_COLORS else get_item_icon(recipe_id)
                 if icon.isNull() and row < len(RECIPES):
-                    icon = get_item_icon(rid)
+                    icon = get_item_icon(recipe_id)
                 if not icon.isNull():
                     name_item.setIcon(icon)
                 if tip:
@@ -235,12 +236,12 @@ class RunTab(QWidget):
         self._filter_recipes()
 
     def _filter_recipes(self):
-        q = self.txt_rec_search.text().strip().lower()
+        query = self.txt_rec_search.text().strip().lower()
         cat_filter = self.combo_rec_cat.currentText()
         for row in range(self.table_recipes.rowCount()):
-            rid = (self.table_recipes.item(row, 1).text() if self.table_recipes.item(row, 1) else "").lower()
+            recipe_id = (self.table_recipes.item(row, 1).text() if self.table_recipes.item(row, 1) else "").lower()
             cat = self.table_recipes.item(row, 2).text() if self.table_recipes.item(row, 2) else ""
-            match_text = not q or (q in rid or q in cat.lower())
+            match_text = not query or (query in recipe_id or query in cat.lower())
             match_cat = (cat_filter == "All Categories") or (cat == cat_filter)
             self.table_recipes.setRowHidden(row, not (match_text and match_cat))
 

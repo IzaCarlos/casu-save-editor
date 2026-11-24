@@ -1,3 +1,5 @@
+# .sv files are gzipped compact ASCII JSON dumped by Unity's Newtonsoft JsonSerializer
+
 import gzip
 import json
 import os
@@ -18,20 +20,19 @@ def load_sv(path: str) -> dict:
     with open(path, "rb") as f:
         raw_bytes = f.read()
 
-    decompressed = gzip.decompress(raw_bytes)
-    text = decompressed.decode("utf-8", errors="replace")
+    # errors="replace" keeps busted mod strings from blowing up the whole load
+    text = gzip.decompress(raw_bytes).decode("utf-8", errors="replace")
     return json.loads(text)
 
 
 def save_sv(data: dict, path: str, backup: bool = True) -> str:
     if backup and os.path.isfile(path):
-        bak_path = path + ".bak"
-        shutil.copy2(path, bak_path)
+        # TODO: keep a couple timestamped backups instead of overwriting .bak every save
+        shutil.copy2(path, path + ".bak")
 
-    # game uses newtonsoft formatting.none + ascii
+    # game expects compact ASCII JSON with no whitespace
     json_text = json.dumps(data, separators=(",", ":"), ensure_ascii=True)
-    raw_bytes = json_text.encode("ascii")
-    compressed = gzip.compress(raw_bytes)
+    compressed = gzip.compress(json_text.encode("ascii"))
 
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "wb") as f:

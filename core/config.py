@@ -78,7 +78,7 @@ def list_saves(save_dir: str | None = None) -> list[dict]:
     if not os.path.isdir(save_dir):
         return []
 
-    # Read QoL mod custom slot names if present
+    # Read QoL slot names if present
     qol_names = {}
     qol_path = os.path.join(save_dir, "qol_slots.json")
     if os.path.isfile(qol_path):

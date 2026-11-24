@@ -25,6 +25,7 @@ from core.modifier import (
     heal_limbs,
     set_limb_prosthetic,
     apply_prosthetic_to_limb,
+    apply_prosthetic_to_stump,
     set_limb_dismembered,
     clear_limb_tourniquets,
     clear_limb_splints,
@@ -87,7 +88,9 @@ class LimbsTab(QWidget):
         top_bar.addWidget(self.btn_fix_all)
 
         self.combo_quick_pros = QComboBox()
+        self.combo_quick_pros.setEditable(True)
         self.combo_quick_pros.addItems(["steelprosthesis", "peglimb", "peo"])
+        self.combo_quick_pros.setToolTip("Select a vanilla prosthetic or type a custom modded item ID")
         top_bar.addWidget(self.combo_quick_pros)
 
         self.btn_prosthetic_dismembered = QPushButton("Attach to Dismembered")
@@ -281,11 +284,25 @@ class LimbsTab(QWidget):
         self.txt_pros_id.textChanged.connect(self._on_custom_pros_id_changed)
         p_row2.addWidget(self.txt_pros_id, 1)
 
+        self.btn_apply_pros_stump = QPushButton("Apply Here & Below")
+        self.btn_apply_pros_stump.setToolTip(
+            "Only attaches or removes on the selected segment and segments below it (e.g. Forearm + Hand, leaving Upper Arm as flesh)"
+        )
+        self.btn_apply_pros_stump.clicked.connect(self._on_apply_prosthetic_stump)
+        p_row2.addWidget(self.btn_apply_pros_stump)
+
         self.btn_apply_pros_chain = QPushButton("Apply to Whole Arm / Leg")
-        self.btn_apply_pros_chain.setToolTip("Apply or clear this prosthetic across the entire arm or leg (matches in-game AttachProsthetic)")
+        self.btn_apply_pros_chain.setToolTip("Apply or clear this prosthetic across the entire arm or leg (matches vanilla AttachProsthetic)")
         self.btn_apply_pros_chain.clicked.connect(self._on_apply_prosthetic_chain)
         p_row2.addWidget(self.btn_apply_pros_chain)
         pros_layout.addLayout(p_row2)
+
+        self.chk_pros_stump_only = QCheckBox("Only edit selected segment & below (keep upper arm/thigh)")
+        self.chk_pros_stump_only.setToolTip(
+            "Off (Vanilla): preset/ID edits replace the full arm or leg.\n"
+            "On (Modded / Partial): only edits the selected limb and segments below it."
+        )
+        pros_layout.addWidget(self.chk_pros_stump_only)
 
         ins_box_layout.addWidget(self.pros_box)
 
@@ -562,13 +579,22 @@ class LimbsTab(QWidget):
             self._is_updating = False
 
         dism = self.chk_dismembered.isChecked() if row > 2 else False
-        affected = [row]
-        if dism != safe_bool(limb.get("dismembered")) or (row <= 2 and safe_bool(limb.get("dismembered"))):
-            affected = set_limb_dismembered(limbs, row, dism) or [row]
+        dism_changed = dism != safe_bool(limb.get("dismembered")) or (row <= 2 and safe_bool(limb.get("dismembered")))
+        affected = set_limb_dismembered(limbs, row, dism) or [row] if dism_changed else [row]
         for i in affected:
             self._update_table_row(i)
-        if dism:
+        if dism_changed:
+            # restoring or amputating mutates parent/child skin, muscle & prosthetic fields; re-sync widgets + sliders
             self._on_selection_changed()
+
+    def _sync_limb_health_widgets(self, limb: dict, row: int):
+        self._is_updating = True
+        self.spin_skin.setValue(safe_float(limb.get("skinHealth"), 100.0, 0.0, 100.0))
+        self.spin_muscle.setValue(safe_float(limb.get("muscleHealth"), 100.0, 0.0, 100.0))
+        self.spin_bleed.setValue(safe_float(limb.get("bleedAmount"), 0.0, 0.0, 100.0))
+        self.chk_dismembered.setChecked(safe_bool(limb.get("dismembered")) if row > 2 else False)
+        self._is_updating = False
+        sync_slider_groups(self)
 
     def _on_splint_changed(self):
         if self._is_updating or not self.data:
@@ -594,19 +620,21 @@ class LimbsTab(QWidget):
         self._is_updating = True
         idx = self.combo_prosthetic.currentIndex()
         preset_map = {0: "", 1: "steelprosthesis", 2: "peglimb", 3: "peo"}
+        pros_fn = apply_prosthetic_to_stump if self.chk_pros_stump_only.isChecked() else apply_prosthetic_to_limb
         affected = []
         if idx in preset_map:
             pid = preset_map[idx]
-            affected = apply_prosthetic_to_limb(limbs, row, pid)
+            affected = pros_fn(limbs, row, pid)
             self.txt_pros_id.setText(pid)
         elif idx == 4:
             custom_id = self.txt_pros_id.text().strip()
             if custom_id:
-                affected = apply_prosthetic_to_limb(limbs, row, custom_id)
+                affected = pros_fn(limbs, row, custom_id)
         self._is_updating = False
 
         for i in affected:
             self._update_table_row(i)
+        self._sync_limb_health_widgets(limbs[row], row)
 
     def _on_custom_pros_id_changed(self):
         if self._is_updating or not self.data:
@@ -617,7 +645,8 @@ class LimbsTab(QWidget):
             return
 
         pros_id = self.txt_pros_id.text().strip()
-        affected = apply_prosthetic_to_limb(limbs, row, pros_id)
+        pros_fn = apply_prosthetic_to_stump if self.chk_pros_stump_only.isChecked() else apply_prosthetic_to_limb
+        affected = pros_fn(limbs, row, pros_id)
 
         self._is_updating = True
         if not pros_id:
@@ -634,6 +663,19 @@ class LimbsTab(QWidget):
 
         for i in affected:
             self._update_table_row(i)
+        self._sync_limb_health_widgets(limbs[row], row)
+
+    def _on_apply_prosthetic_stump(self):
+        if not self.data:
+            return
+        row = self.table.currentRow()
+        limbs = self.data.get("limbs") or []
+        if row <= 2 or not (0 <= row < len(limbs)):
+            return
+        pros_id = self.txt_pros_id.text().strip()
+        for idx in apply_prosthetic_to_stump(limbs, row, pros_id):
+            self._update_table_row(idx)
+        self._on_selection_changed()
 
     def _on_apply_prosthetic_chain(self):
         if not self.data:
@@ -808,9 +850,10 @@ class LimbsTab(QWidget):
             return
         pros_id = self.combo_quick_pros.currentText().strip() or "steelprosthesis"
         limbs = self.data.get("limbs") or []
+        # attach directly to dismembered segments only instead of wiping healthy upper limbs
         for idx, limb in enumerate(limbs):
-            if limb.get("dismembered"):
-                apply_prosthetic_to_limb(limbs, idx, pros_id)
+            if idx > 2 and safe_bool(limb.get("dismembered")):
+                set_limb_prosthetic(limb, pros_id)
         self.populate_table()
 
     def _on_remove_all_prosthetics(self):

@@ -95,6 +95,7 @@ class SettingsDialog(QDialog):
         if chosen and os.path.isdir(chosen):
             set_save_directory(chosen)
             self.lbl_save_dir.setText(chosen)
+            # TODO: switch to a signal instead of reaching up into MainWindow internals
             if self.parent() and hasattr(self.parent(), "_refresh_save_slot_list"):
                 self.parent()._refresh_save_slot_list()
 

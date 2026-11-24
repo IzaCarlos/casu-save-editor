@@ -3,19 +3,21 @@ import re
 
 
 def _reject_nonfinite(token: str):
+    # python's json module accepts NaN/Infinity by default; Unity chokes on them
     raise ValueError(f"Non-standard JSON constant '{token}' is not allowed")
 
 
 def _find_key_line(lines: list[str], key: str) -> int:
+    # TODO: resolve exact line numbers for array entries like items[idx] instead of jumping to array top
     pat = re.compile(rf'"{re.escape(key)}"\s*:')
-    for idx, line in enumerate(lines, 1):
+    for line_no, line in enumerate(lines, 1):
         if pat.search(line):
-            return idx
+            return line_no
     return 1
 
 
 def lint_save_json(text: str) -> list[dict]:
-    """Static syntax and Casualties Unknown save schema checks."""
+    # basic syntax + structural sanity checks before overwriting active save dict
     stripped = text.strip()
     if not stripped:
         return [{"level": "error", "line": 1, "col": 1, "message": "JSON document is empty."}]
@@ -63,16 +65,16 @@ def lint_save_json(text: str) -> list[dict]:
 
     if isinstance(items, list):
         item_line = _find_key_line(lines, "items")
-        for idx, it in enumerate(items):
-            if not isinstance(it, dict):
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
                 issues.append({"level": "error", "line": item_line, "col": 1, "message": f"items[{idx}] must be an object."})
                 continue
-            if not str(it.get("id") or "").strip():
+            if not str(item.get("id") or "").strip():
                 issues.append({"level": "error", "line": item_line, "col": 1, "message": f"items[{idx}] is missing a non-empty 'id'."})
-            slot = it.get("slot", -1)
-            wear = it.get("wearSlot")
+            slot = item.get("slot", -1)
+            wear = item.get("wearSlot")
             if isinstance(slot, int) and slot < 0 and not wear:
-                issues.append({"level": "warning", "line": item_line, "col": 1, "message": f"items[{idx}] ('{it.get('id', '?')}') has slot < 0 and no wearSlot (orphan)."})
+                issues.append({"level": "warning", "line": item_line, "col": 1, "message": f"items[{idx}] ('{item.get('id', '?')}') has slot < 0 and no wearSlot (orphan)."})
 
     run_settings = parsed.get("runSettings")
     if run_settings is not None:
