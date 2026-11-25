@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QAbstractScrollArea,
     QAbstractItemView,
+    QPlainTextEdit,
     QComboBox,
     QCompleter,
     QTableWidget,
@@ -190,8 +191,10 @@ class SmoothScroller(QObject):
                     return True
                 return False
 
-            # Pixel scrollbars move ~75px per wheel notch; row-based ones move ~3 rows
-            if bar.singleStep() <= 4 and bar.pageStep() <= 40:
+            # QPlainTextEdit always scrolls in lines (pageStep grows past 40 when tall/lint hidden)
+            if isinstance(self._area, QPlainTextEdit):
+                step = max(2.0, float(bar.singleStep()) * 3.0)
+            elif bar.singleStep() <= 4 and bar.pageStep() <= 40:
                 step = max(3.0, float(bar.singleStep()) * 3.0)
             else:
                 step = max(54.0, min(96.0, float(bar.singleStep() or 25) * 3.0))
@@ -646,9 +649,43 @@ class NoWheelSlider(QSlider):
     def __init__(self, orientation=Qt.Orientation.Horizontal, parent=None):
         super().__init__(orientation, parent)
         self._track_dragging = False
+        self._lerp_start = 0
+        self._lerp_target = 0
+        self._lerp_clock = QElapsedTimer()
+        self._lerp_timer = QTimer(self)
+        self._lerp_timer.setInterval(10)
+        self._lerp_timer.timeout.connect(self._step_lerp)
 
     def wheelEvent(self, event):
         event.ignore()
+
+    def _stop_lerp(self):
+        if self._lerp_timer.isActive():
+            self._lerp_timer.stop()
+
+    def setValue(self, val: int):
+        self._stop_lerp()
+        super().setValue(val)
+
+    def _step_lerp(self):
+        t = min(1.0, self._lerp_clock.elapsed() / 75.0)
+        eased = 1.0 - (1.0 - t) ** 3
+        val = round(self._lerp_start + (self._lerp_target - self._lerp_start) * eased)
+        super().setValue(val)
+        if t >= 1.0:
+            super().setValue(self._lerp_target)
+            self._lerp_timer.stop()
+
+    def _lerp_to(self, target: int):
+        target = max(self.minimum(), min(self.maximum(), target))
+        if self.value() == target:
+            self._stop_lerp()
+            return
+        self._lerp_start = self.value()
+        self._lerp_target = target
+        self._lerp_clock.restart()
+        if not self._lerp_timer.isActive():
+            self._lerp_timer.start()
 
     def _value_at_pos(self, pos) -> int:
         opt = QStyleOptionSlider()
@@ -677,14 +714,16 @@ class NoWheelSlider(QSlider):
             if not handle.contains(event.pos()):
                 self._track_dragging = True
                 self.setSliderDown(True)
-                self.setValue(self._value_at_pos(event.pos()))
+                self._lerp_to(self._value_at_pos(event.pos()))
                 event.accept()
                 return
+        self._stop_lerp()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
         if self._track_dragging:
-            self.setValue(self._value_at_pos(event.pos()))
+            self._stop_lerp()
+            super().setValue(self._value_at_pos(event.pos()))
             event.accept()
             return
         super().mouseMoveEvent(event)

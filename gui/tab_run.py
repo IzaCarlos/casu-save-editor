@@ -156,15 +156,19 @@ class RunTab(QWidget):
         self._populate_recipes()
         self._populate_settings()
 
-    def _get_saved_recipes(self) -> list[dict]:
+    def _get_saved_recipes(self, create: bool = False) -> list[dict]:
         if not self.data:
             return []
         rec_data = self.data.get("savedRecipeData")
         if not isinstance(rec_data, dict):
+            if not create:
+                return []
             rec_data = {"saved": []}
             self.data["savedRecipeData"] = rec_data
         saved = rec_data.get("saved")
         if not isinstance(saved, list):
+            if not create:
+                return []
             saved = []
             rec_data["saved"] = saved
         return saved
@@ -181,13 +185,10 @@ class RunTab(QWidget):
             for row in range(count):
                 if row < len(RECIPES):
                     recipe_id, cat, req_int = RECIPES[row]
-                    tip = ""
                 else:
-                    # TODO: modded recipes only leave (unlocked, int_req) behind in savedRecipeData; grab names if modloader bridge gets added
-                    recipe_id = f"Extra Recipe #{row} (Modded - unnamed in .sv)"
+                    recipe_id = "Modded"
                     cat = "Modded"
                     req_int = 0
-                    tip = ".sv only stores (unlocked, INT) by index; mod recipe names live in the mod DLL"
 
                 entry = saved[row] if row < len(saved) and isinstance(saved[row], dict) else {"Item1": False, "Item2": 0}
                 unlocked = safe_bool(entry.get("Item1"), False)
@@ -205,8 +206,6 @@ class RunTab(QWidget):
                     icon = get_item_icon(recipe_id)
                 if not icon.isNull():
                     name_item.setIcon(icon)
-                if tip:
-                    name_item.setToolTip(tip)
                 name_item.setFlags(name_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.table_recipes.setItem(row, 1, name_item)
 
@@ -246,7 +245,7 @@ class RunTab(QWidget):
             self.table_recipes.setRowHidden(row, not (match_text and match_cat))
 
     def _ensure_recipe_len(self, idx: int) -> list[dict]:
-        saved = self._get_saved_recipes()
+        saved = self._get_saved_recipes(create=True)
         while len(saved) <= idx:
             saved.append({"Item1": False, "Item2": 0})
         return saved

@@ -209,6 +209,11 @@ class LimbsTab(QWidget):
         self.spin_disloc_timer.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(make_slider_spin_control(self.spin_disloc_timer, slider_min=0.0, slider_max=100.0), 3, 3)
 
+        health_grid.addWidget(QLabel("Bandage Slow:"), 4, 0)
+        self.spin_bandage = float_spin(0.0, 1000.0, decimals=2)
+        self.spin_bandage.valueChanged.connect(self._on_inspector_stat_changed)
+        health_grid.addWidget(make_slider_spin_control(self.spin_bandage, slider_min=0.0, slider_max=100.0), 4, 1)
+
         ins_box_layout.addLayout(health_grid)
 
         cond_box = QGroupBox("Conditions")
@@ -240,6 +245,11 @@ class LimbsTab(QWidget):
         self.chk_blocked_bleed.stateChanged.connect(self._on_inspector_flag_changed)
         cond_layout.addWidget(self.chk_blocked_bleed, 2, 1)
 
+        self.chk_bandaged = QCheckBox("Bandaged")
+        self.chk_bandaged.setToolTip("Wrap limb bleeding in a bandage (shows bandaged bleed droplet on Wound View)")
+        self.chk_bandaged.stateChanged.connect(self._on_inspector_flag_changed)
+        cond_layout.addWidget(self.chk_bandaged, 3, 0, 1, 2)
+
         splint_row = QHBoxLayout()
         splint_row.setSpacing(8)
         splint_row.addWidget(QLabel("Splint:"))
@@ -255,7 +265,7 @@ class LimbsTab(QWidget):
         self.spin_splint_cond.setValue(100.0)
         self.spin_splint_cond.valueChanged.connect(self._on_splint_changed)
         splint_row.addWidget(make_slider_spin_control(self.spin_splint_cond), 1)
-        cond_layout.addLayout(splint_row, 3, 0, 1, 2)
+        cond_layout.addLayout(splint_row, 4, 0, 1, 2)
 
         ins_box_layout.addWidget(cond_box)
 
@@ -459,6 +469,8 @@ class LimbsTab(QWidget):
         self.spin_infection.setValue(safe_float(limb.get("infectionAmount"), 0.0, 0.0, 100.0))
         self.spin_bone_timer.setValue(safe_float(limb.get("boneHealTimer"), 0.0, -9999.0, 100.0))
         self.spin_disloc_timer.setValue(safe_float(limb.get("dislocationTimer"), 0.0, -9999.0, 100.0))
+        band_val = safe_float(limb.get("bandageSlowAmount"), 0.0, 0.0, 1000.0)
+        self.spin_bandage.setValue(band_val)
 
         can_amputate_or_pros = row > 2
         self.chk_broken.setChecked(safe_bool(limb.get("broken")))
@@ -468,6 +480,7 @@ class LimbsTab(QWidget):
         self.chk_has_shrapnel.setChecked(shrap_val > 0)
         self.chk_infected.setChecked(safe_bool(limb.get("infected")))
         self.chk_blocked_bleed.setChecked(safe_bool(limb.get("blockedBleeding")))
+        self.chk_bandaged.setChecked(band_val > 0.0)
         self.pros_box.setVisible(can_amputate_or_pros)
 
         can_splint = row > 1
@@ -524,9 +537,12 @@ class LimbsTab(QWidget):
         limb["infectionAmount"] = self.spin_infection.value()
         limb["boneHealTimer"] = self.spin_bone_timer.value()
         limb["dislocationTimer"] = self.spin_disloc_timer.value()
+        band_val = self.spin_bandage.value()
+        limb["bandageSlowAmount"] = band_val
 
         self._is_updating = True
         self.chk_has_shrapnel.setChecked(shrap_val > 0)
+        self.chk_bandaged.setChecked(band_val > 0.0)
         self._is_updating = False
 
         self._update_table_row(row)
@@ -576,6 +592,19 @@ class LimbsTab(QWidget):
             limb["shrapnel"] = 0
             self._is_updating = True
             self.spin_shrapnel.setValue(0)
+            self._is_updating = False
+
+        is_bandaged = self.chk_bandaged.isChecked()
+        cur_band = safe_float(limb.get("bandageSlowAmount"), 0.0, 0.0, 1000.0)
+        if is_bandaged and cur_band <= 0.0:
+            limb["bandageSlowAmount"] = 1.0
+            self._is_updating = True
+            self.spin_bandage.setValue(1.0)
+            self._is_updating = False
+        elif not is_bandaged and cur_band > 0.0:
+            limb["bandageSlowAmount"] = 0.0
+            self._is_updating = True
+            self.spin_bandage.setValue(0.0)
             self._is_updating = False
 
         dism = self.chk_dismembered.isChecked() if row > 2 else False
@@ -788,6 +817,7 @@ class LimbsTab(QWidget):
             "pain": 0.0,
             "bleedAmount": 0.0,
             "blockedBleeding": False,
+            "bandageSlowAmount": 0.0,
             "shrapnel": 0,
             "dismembered": False,
         })

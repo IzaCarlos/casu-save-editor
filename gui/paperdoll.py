@@ -139,7 +139,9 @@ class PaperdollWidget(QWidget):
                 self._lerp[i] = target
                 needs_repaint = True
             if not safe_bool(limb.get("dismembered")):
-                if safe_float(limb.get("muscleHealth"), 100.0) < 10.0 or safe_float(limb.get("pain"), 0.0) > 10.0:
+                bleed = safe_float(limb.get("bleedAmount"), 0.0, 0.0)
+                tq_active = (self._tourniquet_tint(i) is not None and bleed > 1.0)
+                if safe_float(limb.get("muscleHealth"), 100.0) < 10.0 or safe_float(limb.get("pain"), 0.0) > 10.0 or tq_active:
                     needs_repaint = True
         if needs_repaint:
             self.update()
@@ -228,7 +230,7 @@ class PaperdollWidget(QWidget):
             return True
         return safe_bool(self.limbs[idx].get("splinted"))
 
-    def _collect_wound_icons(self, limb: dict) -> list[tuple[str, QColor]]:
+    def _collect_wound_icons(self, limb: dict, has_tourniquet: bool = False) -> list[tuple[str, QColor]]:
         # TODO: modded prosthetics only show tint/name, no custom sprite lookup from DLLs
         if safe_bool(limb.get("dismembered")):
             return []
@@ -236,9 +238,10 @@ class PaperdollWidget(QWidget):
         pros_info = limb.get("prostheticInfo") or {}
         has_pros = safe_bool(pros_info.get("hasProsthetic"))
 
+        # tourniquet staunches bleed visually on WoundView while keeping bleedAmount intact in data
         bleed = safe_float(limb.get("bleedAmount"), 0.0, 0.0)
-        if bleed > 1.0:
-            bandaged = safe_float(limb.get("bandageSlowAmount"), 0.0) > 0.5
+        if bleed > 1.0 and not has_tourniquet:
+            bandaged = safe_float(limb.get("bandageSlowAmount"), 0.0) > 0.0
             if bleed > 20.0:
                 base = "strongbleedbandaged.png" if bandaged else "strongbleed.png"
             elif bleed > 8.0:
@@ -356,60 +359,71 @@ class PaperdollWidget(QWidget):
                 jy = random.uniform(-mag, mag)
 
             base_pm = pm_out if not pm_out.isNull() else pm_mid
-            out_w = max(1, round(base_pm.width() * part_scale))
-            out_h = max(1, round(base_pm.height() * part_scale))
+            # snap edges from continuous float bounds so touching joints share exact integer pixels (no 1px slivers)
+            def _edge_rect(pm: QPixmap) -> QRect:
+                hw, hh = pm.width() * 0.5, pm.height() * 0.5
+                x0 = round(cx_origin + (vx - hw) * part_scale + jx)
+                x1 = round(cx_origin + (vx + hw) * part_scale + jx)
+                y0 = round(cy_origin + (vy_draw - hh) * part_scale + jy)
+                y1 = round(cy_origin + (vy_draw + hh) * part_scale + jy)
+                return QRect(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+
             cx0 = cx_origin + vx * scale
             cy0 = cy_origin + vy_draw * scale
             centers[idx] = (cx0, cy0)
             cx = cx0 + jx
             cy = cy0 + jy
-            rect = QRect(round(cx - out_w * 0.5), round(cy - out_h * 0.5), out_w, out_h)
+            rect = _edge_rect(base_pm)
             self._hit_rects[idx] = rect
 
             if not pm_out.isNull():
                 painter.drawPixmap(rect, _tint_pixmap(pm_out, out_col))
             if not pm_mid.isNull():
-                mid_w = max(1, round(pm_mid.width() * part_scale))
-                mid_h = max(1, round(pm_mid.height() * part_scale))
-                mid_rect = QRect(round(cx - mid_w * 0.5), round(cy - mid_h * 0.5), mid_w, mid_h)
-                painter.drawPixmap(mid_rect, _tint_pixmap(pm_mid, fill_col))
+                painter.drawPixmap(_edge_rect(pm_mid), _tint_pixmap(pm_mid, fill_col))
 
             tq_tint = self._tourniquet_tint(idx)
             if tq_tint is not None:
                 pm_tq = get_wound_pixmap("tourniqueticon.png")
                 if not pm_tq.isNull():
-                    tq_w = max(12, round(pm_tq.width() * part_scale * 0.65))
-                    tq_h = max(12, round(pm_tq.height() * part_scale * 0.65))
-                    tq_rect = QRect(round(cx - tq_w * 0.5), round(cy - tq_h * 0.5), tq_w, tq_h)
+                    tq_w = max(4, round(pm_tq.width() * part_scale * 0.85))
+                    tq_h = max(4, round(pm_tq.height() * part_scale * 0.85))
+                    tjx, tjy = 0.0, 0.0
+                    bleed = safe_float(limb.get("bleedAmount"), 0.0, 0.0)
+                    if bleed > 1.0 and self.isVisible():
+                        # tremble tourniquet when actively staunching a bleed
+                        t_mag = min(1.0, 0.3 + bleed * 0.015) * scale
+                        tjx = random.uniform(-t_mag, t_mag)
+                        tjy = random.uniform(-t_mag, t_mag)
+                    tq_rect = QRect(round(cx + tjx - tq_w * 0.5), round(cy + tjy - tq_h * 0.5), tq_w, tq_h)
                     painter.drawPixmap(tq_rect, _tint_pixmap_multiply(pm_tq, tq_tint))
 
             if self._has_splint(idx):
                 pm_sp = get_wound_pixmap("splinticon.png")
                 if not pm_sp.isNull():
-                    sp_w = max(12, round(pm_sp.width() * part_scale * 0.72))
-                    sp_h = max(12, round(pm_sp.height() * part_scale * 0.72))
+                    sp_w = max(4, round(pm_sp.width() * part_scale * 0.90))
+                    sp_h = max(4, round(pm_sp.height() * part_scale * 0.90))
                     sp_rect = QRect(round(cx - sp_w * 0.5), round(cy - sp_h * 0.5), sp_w, sp_h)
                     painter.drawPixmap(sp_rect, _tint_pixmap_multiply(pm_sp, QColor(255, 255, 255, 255)))
 
         # overlay vanilla WoundView status icons above all limbs (Unity +Y up > Qt -Y, bottom-left to top-right)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         for idx, (cx, cy) in centers.items():
             if idx >= len(self.limbs):
                 continue
-            status_icons = self._collect_wound_icons(self.limbs[idx])
+            has_tq = self._tourniquet_tint(idx) is not None
+            status_icons = self._collect_wound_icons(self.limbs[idx], has_tourniquet=has_tq)
             if not status_icons:
                 continue
             lerp = self._lerp[idx] if idx < len(self._lerp) else 0.0
-            spread = 17.5 * scale
+            spread = 18.0 * scale
             count = len(status_icons)
-            zoom = 1.0 + 0.12 * lerp
+            zoom = 1.0 + 0.10 * lerp
             for m, (fname, tint) in enumerate(status_icons):
                 pm = get_wound_pixmap(fname)
                 if pm.isNull():
                     continue
                 offset = (m * spread - (count - 1) * spread * 0.5) * (lerp * 0.85 + 0.15)
-                iw = max(16, round(pm.width() * scale * 0.92 * zoom))
-                ih = max(16, round(pm.height() * scale * 0.92 * zoom))
+                iw = max(4, round(pm.width() * scale * zoom))
+                ih = max(4, round(pm.height() * scale * zoom))
                 ix = round(cx + offset - iw * 0.5)
                 iy = round(cy - offset * 0.2 - ih * 0.5)
                 painter.drawPixmap(QRect(ix, iy, iw, ih), _tint_pixmap_multiply(pm, tint))
@@ -442,7 +456,15 @@ class PaperdollWidget(QWidget):
             if safe_bool(limb.get("dislocated")):
                 flags.append("Dislocated")
             if safe_float(limb.get("bleedAmount"), 0.0) > 0:
-                flags.append(f"Bleed {safe_float(limb.get('bleedAmount'), 0.0):.1f}")
+                bleed_amt = safe_float(limb.get("bleedAmount"), 0.0)
+                if self._tourniquet_tint(idx) is not None:
+                    flags.append(f"Bleed {bleed_amt:.1f} [Staunched by TQ]")
+                elif safe_float(limb.get("bandageSlowAmount"), 0.0) > 0.0:
+                    flags.append(f"Bleed {bleed_amt:.1f} [Bandaged]")
+                else:
+                    flags.append(f"Bleed {bleed_amt:.1f}")
+            elif safe_float(limb.get("bandageSlowAmount"), 0.0) > 0.0:
+                flags.append("Bandaged")
             if safe_int(limb.get("shrapnel"), 0) > 0:
                 flags.append(f"Shrapnel x{safe_int(limb.get('shrapnel'), 0)}")
             if safe_bool(limb.get("infected")) or safe_float(limb.get("infectionAmount"), 0.0) >= 25.0:

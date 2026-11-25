@@ -3,7 +3,7 @@ import re
 
 
 def _reject_nonfinite(token: str):
-    # python's json module accepts NaN/Infinity by default; Unity chokes on them
+    # python's json module accepts NaN/Infinity by default, but unity does not like them
     raise ValueError(f"Non-standard JSON constant '{token}' is not allowed")
 
 
