@@ -18,9 +18,13 @@ from core.item_meta import (
     WATER_COMP_KEY,
     BATTERY_COMP_KEY,
     PAINKILLERS_COMP_KEY,
+    ANTIDEPRESSANTS_COMP_KEY,
+    SLEEPING_PILLS_COMP_KEY,
+    MINDWIPE_COMP_KEY,
     AMMO_COMP_KEY,
     GUN_COMP_KEY,
     SPLINT_COMP_KEY,
+    CHILLED_COMP_KEY,
     analyze_item_hierarchy,
     WEAR_SLOT_DEFINITIONS,
 )
@@ -28,6 +32,18 @@ from core.item_meta import (
 
 def unmark_cheated(data: dict) -> None:
     data["cheatedSave"] = False
+
+
+def reset_last_stand(data: dict) -> None:
+    body = data.get("body", {})
+    body.update({
+        "triedRollingLastStand": False,
+        "succesfullyRolledLastStand": False,
+        "lastStandTime": -1000.0,
+        "badSleepAmount": 0.0,
+        "temporarySlowdown": 0.0,
+        "slowdownAmount": 0.0,
+    })
 
 
 def heal_player(data: dict) -> None:
@@ -73,9 +89,17 @@ def heal_player(data: dict) -> None:
         "venomTotal": 0.0,
         "venomCurrent": 0.0,
         "venomFake": 0.0,
+        "clawHealth": 100.0,
+        "clawRegrowTime": 0.0,
+        "badSleepAmount": 0.0,
+        "temporarySlowdown": 0.0,
+        "slowdownAmount": 0.0,
+        "triedRollingLastStand": False,
+        "succesfullyRolledLastStand": False,
+        "lastStandTime": -1000.0,
     })
 
-    # Clear Painkillers / opiate toxicity in bodyComponents
+    # Clear meds / mindwipe in bodyComponents if present
     body_comps = data.get("bodyComponents", {})
     if PAINKILLERS_COMP_KEY in body_comps:
         body_comps[PAINKILLERS_COMP_KEY].update({
@@ -85,6 +109,12 @@ def heal_player(data: dict) -> None:
             "actualOpiateReception": 0.0,
             "antagonistAmount": 0.0,
         })
+    if ANTIDEPRESSANTS_COMP_KEY in body_comps:
+        body_comps[ANTIDEPRESSANTS_COMP_KEY].update({"amount": 0.0, "currentAmount": 0.0})
+    if SLEEPING_PILLS_COMP_KEY in body_comps:
+        body_comps[SLEEPING_PILLS_COMP_KEY].update({"amount": 0.0})
+    if MINDWIPE_COMP_KEY in body_comps:
+        body_comps[MINDWIPE_COMP_KEY]["active"] = False
 
 
 def clear_toxins_and_rads(data: dict) -> None:
@@ -98,6 +128,8 @@ def clear_toxins_and_rads(data: dict) -> None:
         "septicShock": 0.0,
         "internalBleeding": 0.0,
         "hemothorax": 0.0,
+        "brainGrowSickness": 0.0,
+        "caffeinated": 0.0,
     })
     body_comps = data.get("bodyComponents", {})
     if PAINKILLERS_COMP_KEY in body_comps:
@@ -106,6 +138,10 @@ def clear_toxins_and_rads(data: dict) -> None:
             "opiateReception": 0.0,
             "actualOpiateReception": 0.0,
         })
+    if ANTIDEPRESSANTS_COMP_KEY in body_comps:
+        body_comps[ANTIDEPRESSANTS_COMP_KEY].update({"amount": 0.0, "currentAmount": 0.0})
+    if SLEEPING_PILLS_COMP_KEY in body_comps:
+        body_comps[SLEEPING_PILLS_COMP_KEY].update({"amount": 0.0})
 
 
 def _clear_limb_component(limb_comps: list, name_substr: str, indices: list[int] | None = None) -> None:
@@ -167,13 +203,46 @@ def set_limb_splint(data: dict, idx: int, splint_item: str, condition: float = 1
         "item": splint_item,
     }
     if "splinted" in limbs[idx]:
-        # game mostly keys off SplintLimb presence on load, keep bool synced anyway
+        # game mostly keys off SplintLimb presence on load and treats the bool as decorative, keep it synced anyway
         limbs[idx]["splinted"] = True
+        # TODO: check if any modded splint leaves SplintLimb empty and relies purely on limbs[idx]["splinted"]
+
+
+def get_limb_chilled(data: dict, idx: int) -> tuple[bool, float, float]:
+    """Returns (is_chilled, time_left, max_time) from ChilledLimb component on limb idx."""
+    limb_comps = data.get("limbComponents") or []
+    if 0 <= idx < len(limb_comps) and isinstance(limb_comps[idx], dict):
+        for k, v in limb_comps[idx].items():
+            if "ChilledLimb" in str(k) and isinstance(v, dict):
+                t_left = max(0.0, float(v.get("timeLeft", 0.0)))
+                max_t = max(t_left, float(v.get("maxTime", max(60.0, t_left))))
+                return (t_left > 0.0), t_left, max_t
+    return False, 0.0, 60.0
+
+
+def set_limb_chilled(
+    data: dict, idx: int, chilled: bool, time_left: float = 60.0, max_time: float | None = None
+) -> None:
+    limbs = data.get("limbs") or []
+    if not (0 <= idx < len(limbs)):
+        return
+    limb_comps = data.setdefault("limbComponents", [])
+    while len(limb_comps) < len(limbs):
+        limb_comps.append({})
+    if not chilled or float(time_left) <= 0.0:
+        _clear_limb_component(limb_comps, "ChilledLimb", [idx])
+        return
+    if not isinstance(limb_comps[idx], dict):
+        limb_comps[idx] = {}
+    t_left = max(0.1, float(time_left))
+    m_time = max(t_left, float(max_time)) if max_time is not None else max(60.0, t_left)
+    limb_comps[idx][CHILLED_COMP_KEY] = {"timeLeft": t_left, "maxTime": m_time}
 
 
 def heal_limbs(data: dict) -> None:
     clear_limb_tourniquets(data.get("limbComponents"))
     clear_limb_splints(data.get("limbComponents"))
+    _clear_limb_component(data.get("limbComponents"), "ChilledLimb")
     for limb in data.get("limbs", []):
         limb.update({
             "skinHealth": 100.0,

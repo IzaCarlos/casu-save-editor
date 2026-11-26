@@ -456,3 +456,154 @@ def test_sliders_spinbox_validation_raw_scroll_and_run_tab(qapp):
     win.tab_run._recipe_sorter._on_header_clicked(1)
     win.tab_run._recipe_sorter._on_header_clicked(1)
     assert win.tab_run._recipe_sorter.sort_col == -1
+
+
+def test_splint_and_prosthetic_ui_and_limb_timer_readouts(qapp):
+    from gui.paperdoll import PaperdollWidget
+    from gui.tab_limbs import LimbsTab
+
+    limbs = [{"skinHealth": 100.0, "muscleHealth": 100.0, "broken": False, "dislocated": False} for _ in range(10)]
+    limbs[3]["broken"] = True
+    limbs[3]["boneHealTimer"] = 100.0
+    limbs[3]["dislocated"] = True
+    limbs[3]["dislocationTimer"] = 100.0
+    comps = [{} for _ in range(10)]
+    comps[3][SPLINT_COMP_KEY] = {"condition": 0.9, "conditionLossMinute": 0.015, "item": "splint"}
+
+    pd = PaperdollWidget()
+    pd.set_data(limbs, species=0, selected_limb=3, limb_components=comps)
+    assert pd._has_splint(3) is True
+    # WoundView.cs keeps brokenbone/materialloss visible even when splinted (unlike tourniquet+bleed)
+    icons_splinted = [name for name, _ in pd._collect_wound_icons(limbs[3], has_splint=True)]
+    assert "brokenbone.png" in icons_splinted
+    assert "dislocatedbone_0.png" in icons_splinted
+
+    tl = LimbsTab()
+    tl.load_data({"character": 0, "limbs": limbs, "limbComponents": comps})
+    tl.table.selectRow(3)
+    assert tl.btn_apply_pros_stump.text() == "Apply Here && Below"
+    assert "&&" in tl.chk_pros_stump_only.text()
+    assert tl.combo_quick_pros.minimumWidth() >= 165
+    # Splinted 100% timers at 0.043 * 2.5 and 0.07 * 2.0
+    assert tl.lbl_bone_time.text() == "15m 30s (splinted)"
+    assert tl.lbl_disloc_time.text() == "11m 54s (splinted)"
+    tl.combo_splint.setCurrentIndex(0)
+    assert tl.lbl_bone_time.text() == "38m 45s"
+    assert tl.lbl_disloc_time.text() == "23m 48s"
+    tl.spin_bone_timer.setValue(0.0)
+    assert tl.lbl_bone_time.text() == "0m 00s"
+
+    # Prosthetic swaps inspector labels to Material Loss / Bent Limb / Integrity and notes no auto-heal
+    tl.spin_bone_timer.setValue(100.0)
+    tl.combo_prosthetic.setCurrentIndex(1)
+    assert tl.lbl_muscle.text() == "Integrity (Muscle):"
+    assert tl.chk_broken.text() == "Material Loss (Broken)"
+    assert tl.chk_dislocated.text() == "Bent Limb (Dislocated)"
+    assert tl.lbl_bone_time.text() == "Prosthetic (no auto-heal)"
+    pros_icons = [name for name, _ in pd._collect_wound_icons(limbs[3], has_splint=False)]
+    assert "materialloss.png" in pros_icons and "bentlimb.png" in pros_icons
+
+
+def test_chilled_disinfection_all_limb_fields_overview_and_epda(qapp):
+    from core.item_meta import (
+        CHILLED_COMP_KEY,
+        ANTIDEPRESSANTS_COMP_KEY,
+        SLEEPING_PILLS_COMP_KEY,
+        MINDWIPE_COMP_KEY,
+        EPDA_COMP_KEY,
+    )
+    from gui.paperdoll import PaperdollWidget
+    from gui.tab_limbs import LimbsTab
+    from gui.tab_overview import OverviewTab
+    from gui.tab_items import ItemsTab
+
+    limbs = [
+        {"skinHealth": 100.0, "muscleHealth": 100.0, "disinfectionTime": 110.0, "skinHealAmount": 12.0, "furBloodAmount": 3.5}
+        for _ in range(10)
+    ]
+    comps = [{} for _ in range(10)]
+    comps[3][CHILLED_COMP_KEY] = {"timeLeft": 30.0, "maxTime": 60.0}
+
+    pd = PaperdollWidget()
+    pd.set_data(limbs, species=0, selected_limb=3, limb_components=comps)
+    chill_tint = pd._chilled_tint(3)
+    assert chill_tint is not None
+    icons = [name for name, _ in pd._collect_wound_icons(limbs[3], chill_tint=chill_tint)]
+    assert "disinfected.png" in icons and "chilled.png" in icons
+
+    tl = LimbsTab()
+    tl.load_data({"character": 0, "limbs": limbs, "limbComponents": comps})
+    tl.set_show_all_fields(False)
+    tl.table.selectRow(3)
+    assert tl.spin_disinfection.value() == 110.0
+    default_keys = [tl.table_custom.item(r, 0).text() for r in range(tl.table_custom.rowCount())]
+    assert "skinHealAmount" in default_keys and "furBloodAmount" in default_keys
+    assert "disinfectionTime" not in default_keys
+
+    tl.set_show_all_fields(True)
+    all_keys = [tl.table_custom.item(r, 0).text() for r in range(tl.table_custom.rowCount())]
+    assert "skinHealth" in all_keys and "disinfectionTime" in all_keys
+    assert tl.chk_chilled.isChecked() is True
+    assert tl.spin_chill_time.value() == 30.0
+    tl.chk_chilled.setChecked(False)
+    assert CHILLED_COMP_KEY not in comps[3]
+    tl.chk_chilled.setChecked(True)
+    assert comps[3][CHILLED_COMP_KEY]["timeLeft"] == 30.0
+    tl.spin_chill_time.setValue(45.0)
+    assert comps[3][CHILLED_COMP_KEY]["timeLeft"] == 45.0
+
+    ov = OverviewTab()
+    data = {
+        "cVer": 4,
+        "character": 0,
+        "body": {"weightOffset": 0.0, "clawHealth": 80.0, "triedRollingLastStand": True, "lastStandTime": 120.0},
+        "bodyComponents": {
+            ANTIDEPRESSANTS_COMP_KEY: {"amount": 40.0, "currentAmount": 25.0},
+            SLEEPING_PILLS_COMP_KEY: {"amount": 15.0},
+            MINDWIPE_COMP_KEY: {"active": True},
+        },
+        "limbs": limbs,
+        "limbComponents": comps,
+    }
+    ov.load_data(data)
+    assert ov.spin_cver.value() == 4
+    assert ov.lbl_weight_readout.text() == "50.0 kg (110.2 lb)"
+    ov.combo_char_type.setCurrentIndex(1)  # Milky = 40.0 kg base
+    assert ov.lbl_weight_readout.text().startswith("40.0 kg")
+    ov.combo_char_type.setCurrentIndex(2)  # Dune = 60.0 kg base
+    assert ov.lbl_weight_readout.text().startswith("60.0 kg")
+    ov.combo_char_type.setCurrentIndex(0)
+    ov.spin_weight_offset.setValue(-50.0)
+    assert "33.0 kg" in ov.lbl_weight_readout.text()
+    assert ov.chk_mindwipe.isChecked() is True
+    ov.chk_mindwipe.setChecked(False)
+    ov.spin_antidep_amt.setValue(75.0)
+    ov.spin_max_speed.setValue(12.5)
+    ov.apply_data()
+    assert data["body"]["weightOffset"] == -50.0
+    assert data["body"]["maxSpeed"] == 12.5
+    assert data["bodyComponents"][MINDWIPE_COMP_KEY]["active"] is False
+    assert data["bodyComponents"][ANTIDEPRESSANTS_COMP_KEY]["amount"] == 75.0
+
+    ov._on_reset_last_stand()
+    assert data["body"]["triedRollingLastStand"] is False
+    assert data["body"]["lastStandTime"] == -1000.0
+    ov._on_clear_toxins()
+    assert data["bodyComponents"][ANTIDEPRESSANTS_COMP_KEY]["amount"] == 0.0
+    assert data["bodyComponents"][SLEEPING_PILLS_COMP_KEY]["amount"] == 0.0
+
+    # ePDA read toggle
+    item_data = {
+        "items": [{"id": "epda", "condition": 1.0, "slot": 0, "wearSlot": None, "favourited": False, "label": "", "swatch": 0}],
+        "itemComponents": [{EPDA_COMP_KEY: {"savedIndex": 2, "hasBeenRead": False}}],
+    }
+    it = ItemsTab()
+    it.load_data(item_data)
+    node = it._nodes_by_idx[0]
+    it.table.setCurrentItem(node)
+    assert it.frame_ins_epda.isHidden() is False
+    assert it.chk_ins_epda_read.isChecked() is False
+    it.chk_ins_epda_read.setChecked(True)
+    assert item_data["itemComponents"][0][EPDA_COMP_KEY]["hasBeenRead"] is True
+
+

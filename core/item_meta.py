@@ -99,11 +99,16 @@ LIQUID_IDS = [
 WATER_COMP_KEY = "WaterContainerItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 BATTERY_COMP_KEY = "BatteryItem, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 PAINKILLERS_COMP_KEY = "Painkillers, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+ANTIDEPRESSANTS_COMP_KEY = "Antidepressants, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+SLEEPING_PILLS_COMP_KEY = "SleepingPills, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+MINDWIPE_COMP_KEY = "MindwipeScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+EPDA_COMP_KEY = "EPdaScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 AMMO_COMP_KEY = "AmmoScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 GUN_COMP_KEY = "GunScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 PLUSH_COMP_KEY = "PlushScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 SPLINT_COMP_KEY = "SplintLimb, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 TOURNIQUET_COMP_KEY = "TourniquetScript, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
+CHILLED_COMP_KEY = "ChilledLimb, Assembly-CSharp, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null"
 
 STANDARD_MANAGED_COMPONENTS = {
     WATER_COMP_KEY,

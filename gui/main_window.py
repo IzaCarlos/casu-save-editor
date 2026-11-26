@@ -321,6 +321,8 @@ class MainWindow(QMainWindow):
         if mode != self._applied_input_mode:
             self._applied_input_mode = mode
             apply_input_mode_to_widget(self, mode)
+        if hasattr(self, "tab_limbs"):
+            self.tab_limbs.set_show_all_fields(bool(self._prefs.get("show_all_limb_fields", False)))
 
     def _on_open_settings(self):
         dlg = SettingsDialog(self, on_applied=self.apply_preferences)

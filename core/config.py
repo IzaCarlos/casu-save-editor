@@ -10,6 +10,7 @@ DEFAULT_PREFS = {
     "input_mode": "spinbox",  # "spinbox" | "slider" | "both"
     "tab_animations": True,
     "confirm_actions": True,
+    "show_all_limb_fields": False,
 }
 
 
@@ -44,6 +45,8 @@ def get_preferences() -> dict:
             prefs["tab_animations"] = raw["tab_animations"]
         if isinstance(raw.get("confirm_actions"), bool):
             prefs["confirm_actions"] = raw["confirm_actions"]
+        if isinstance(raw.get("show_all_limb_fields"), bool):
+            prefs["show_all_limb_fields"] = raw["show_all_limb_fields"]
     return prefs
 
 

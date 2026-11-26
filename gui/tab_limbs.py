@@ -21,6 +21,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QBrush
 
 from core.constants import LIMB_NAMES, safe_int, safe_float, safe_bool, parse_dynamic_value
+from core.config import get_preferences
 from core.modifier import (
     heal_limbs,
     set_limb_prosthetic,
@@ -31,11 +32,14 @@ from core.modifier import (
     clear_limb_splints,
     get_limb_splint,
     set_limb_splint,
+    get_limb_chilled,
+    set_limb_chilled,
 )
 from gui.widgets import (
     int_spin,
     float_spin,
     make_slider_spin_control,
+    make_sublabel_pair,
     sync_slider_groups,
     NoWheelComboBox,
     NoOverscrollTableWidget,
@@ -60,6 +64,8 @@ INSPECTOR_LIMB_KEYS = {
     "infectionAmount",
     "boneHealTimer",
     "dislocationTimer",
+    "bandageSlowAmount",
+    "disinfectionTime",
     "splinted",
 }
 
@@ -69,6 +75,7 @@ class LimbsTab(QWidget):
         super().__init__(parent)
         self.data = None
         self._is_updating = False
+        self._show_all_fields = bool(get_preferences().get("show_all_limb_fields", False))
         self._init_ui()
 
     def _init_ui(self):
@@ -89,6 +96,9 @@ class LimbsTab(QWidget):
 
         self.combo_quick_pros = QComboBox()
         self.combo_quick_pros.setEditable(True)
+        self.combo_quick_pros.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.combo_quick_pros.setMinimumContentsLength(17)
+        self.combo_quick_pros.setMinimumWidth(170)
         self.combo_quick_pros.addItems(["steelprosthesis", "peglimb", "peo"])
         self.combo_quick_pros.setToolTip("Select a vanilla prosthetic or type a custom modded item ID")
         top_bar.addWidget(self.combo_quick_pros)
@@ -169,12 +179,14 @@ class LimbsTab(QWidget):
         health_grid.setColumnStretch(1, 1)
         health_grid.setColumnStretch(3, 1)
 
-        health_grid.addWidget(QLabel("Skin Health:"), 0, 0)
+        self.lbl_skin = QLabel("Skin Health:")
+        health_grid.addWidget(self.lbl_skin, 0, 0)
         self.spin_skin = float_spin(0.0, 100.0, decimals=1)
         self.spin_skin.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(make_slider_spin_control(self.spin_skin), 0, 1)
 
-        health_grid.addWidget(QLabel("Muscle Health:"), 0, 2)
+        self.lbl_muscle = QLabel("Muscle Health:")
+        health_grid.addWidget(self.lbl_muscle, 0, 2)
         self.spin_muscle = float_spin(0.0, 100.0, decimals=1)
         self.spin_muscle.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(make_slider_spin_control(self.spin_muscle), 0, 3)
@@ -199,20 +211,27 @@ class LimbsTab(QWidget):
         self.spin_infection.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(make_slider_spin_control(self.spin_infection), 2, 3)
 
-        health_grid.addWidget(QLabel("Bone Heal Timer:"), 3, 0)
         self.spin_bone_timer = float_spin(-9999.0, 100.0, decimals=2)
         self.spin_bone_timer.valueChanged.connect(self._on_inspector_stat_changed)
-        health_grid.addWidget(make_slider_spin_control(self.spin_bone_timer, slider_min=0.0, slider_max=100.0), 3, 1)
+        bone_lbl, bone_wrap, self.lbl_bone_time = self._make_timer_pair("Bone Heal Timer:", self.spin_bone_timer)
+        health_grid.addWidget(bone_lbl, 3, 0)
+        health_grid.addWidget(bone_wrap, 3, 1)
 
-        health_grid.addWidget(QLabel("Dislocation Timer:"), 3, 2)
         self.spin_disloc_timer = float_spin(-9999.0, 100.0, decimals=2)
         self.spin_disloc_timer.valueChanged.connect(self._on_inspector_stat_changed)
-        health_grid.addWidget(make_slider_spin_control(self.spin_disloc_timer, slider_min=0.0, slider_max=100.0), 3, 3)
+        disloc_lbl, disloc_wrap, self.lbl_disloc_time = self._make_timer_pair("Dislocation Timer:", self.spin_disloc_timer)
+        health_grid.addWidget(disloc_lbl, 3, 2)
+        health_grid.addWidget(disloc_wrap, 3, 3)
 
         health_grid.addWidget(QLabel("Bandage Slow:"), 4, 0)
         self.spin_bandage = float_spin(0.0, 1000.0, decimals=2)
         self.spin_bandage.valueChanged.connect(self._on_inspector_stat_changed)
         health_grid.addWidget(make_slider_spin_control(self.spin_bandage, slider_min=0.0, slider_max=100.0), 4, 1)
+
+        health_grid.addWidget(QLabel("Disinfection Time:"), 4, 2)
+        self.spin_disinfection = float_spin(0.0, 9999.0, decimals=1)
+        self.spin_disinfection.valueChanged.connect(self._on_inspector_stat_changed)
+        health_grid.addWidget(make_slider_spin_control(self.spin_disinfection, slider_min=0.0, slider_max=220.0), 4, 3)
 
         ins_box_layout.addLayout(health_grid)
 
@@ -267,6 +286,25 @@ class LimbsTab(QWidget):
         splint_row.addWidget(make_slider_spin_control(self.spin_splint_cond), 1)
         cond_layout.addLayout(splint_row, 4, 0, 1, 2)
 
+        chill_row = QHBoxLayout()
+        chill_row.setSpacing(8)
+        self.chk_chilled = QCheckBox("Chilled (Icepack)")
+        self.chk_chilled.setToolTip("Attach/remove ChilledLimb component (shows chilled icon on Wound View)")
+        self.chk_chilled.stateChanged.connect(self._on_chilled_changed)
+        chill_row.addWidget(self.chk_chilled)
+
+        chill_row.addWidget(QLabel("Time Left (s):"))
+        self.spin_chill_time = float_spin(0.0, 9999.0, decimals=1)
+        self.spin_chill_time.valueChanged.connect(self._on_chilled_changed)
+        chill_row.addWidget(self.spin_chill_time, 1)
+
+        chill_row.addWidget(QLabel("Max Time (s):"))
+        self.spin_chill_max = float_spin(1.0, 9999.0, decimals=1)
+        self.spin_chill_max.setValue(60.0)
+        self.spin_chill_max.valueChanged.connect(self._on_chilled_changed)
+        chill_row.addWidget(self.spin_chill_max, 1)
+        cond_layout.addLayout(chill_row, 5, 0, 1, 2)
+
         ins_box_layout.addWidget(cond_box)
 
         self.pros_box = QGroupBox("Prosthetic Setup")
@@ -294,7 +332,7 @@ class LimbsTab(QWidget):
         self.txt_pros_id.textChanged.connect(self._on_custom_pros_id_changed)
         p_row2.addWidget(self.txt_pros_id, 1)
 
-        self.btn_apply_pros_stump = QPushButton("Apply Here & Below")
+        self.btn_apply_pros_stump = QPushButton("Apply Here && Below")
         self.btn_apply_pros_stump.setToolTip(
             "Only attaches or removes on the selected segment and segments below it (e.g. Forearm + Hand, leaving Upper Arm as flesh)"
         )
@@ -307,7 +345,7 @@ class LimbsTab(QWidget):
         p_row2.addWidget(self.btn_apply_pros_chain)
         pros_layout.addLayout(p_row2)
 
-        self.chk_pros_stump_only = QCheckBox("Only edit selected segment & below (keep upper arm/thigh)")
+        self.chk_pros_stump_only = QCheckBox("Only edit selected segment && below (keep upper arm/thigh)")
         self.chk_pros_stump_only.setToolTip(
             "Off (Vanilla): preset/ID edits replace the full arm or leg.\n"
             "On (Modded / Partial): only edits the selected limb and segments below it."
@@ -349,6 +387,88 @@ class LimbsTab(QWidget):
         splitter.setSizes([380, 780])
         layout.addWidget(splitter)
 
+    # Limb.cs uses %/s rates (0.043 bone, 0.07 disloc), NOT raw seconds; splint speeds them 2.5x / 2.0x
+    BONE_HEAL_SPEED = 0.043
+    DISLOC_HEAL_SPEED = 0.07
+
+    @staticmethod
+    def _get_healing_rate(data: dict | None) -> float:
+        if not data:
+            return 1.0
+        for entry in data.get("runSettings") or []:
+            if isinstance(entry, dict) and entry.get("Item1") == "healingrate":
+                return safe_float(entry.get("Item2"), 1.0, 0.01)
+        return 1.0
+
+    @classmethod
+    def _format_injury_time(
+        cls,
+        timer_val: float,
+        base_speed: float,
+        splint_mult: float,
+        has_splint: bool = False,
+        has_pros: bool = False,
+        heal_rate: float = 1.0,
+    ) -> str:
+        if timer_val <= 0.0:
+            return "0m 00s"
+        if has_pros:
+            # Limb.cs zeros passive heal rate on prosthetics (WoundView just shows raw %)
+            return "Prosthetic (no auto-heal)"
+        speed = base_speed * (splint_mult if has_splint else 1.0) * max(0.01, heal_rate)
+        total_secs = int(timer_val / speed)
+        mins, secs = divmod(total_secs, 60)
+        suffix = " (splinted)" if has_splint else ""
+        return f"{mins}m {secs:02d}s{suffix}"
+
+    def _update_timer_readouts(self):
+        limbs = (self.data or {}).get("limbs") or []
+        row = self.table.currentRow()
+        has_pros = False
+        has_splint = False
+        if self.data and 0 <= row < len(limbs):
+            limb = limbs[row]
+            has_pros = safe_bool((limb.get("prostheticInfo") or {}).get("hasProsthetic"))
+            has_splint = bool(get_limb_splint(self.data, row)[0])
+        heal_rate = self._get_healing_rate(self.data)
+        self.lbl_bone_time.setText(
+            self._format_injury_time(self.spin_bone_timer.value(), self.BONE_HEAL_SPEED, 2.5, has_splint, has_pros, heal_rate)
+        )
+        self.lbl_disloc_time.setText(
+            self._format_injury_time(self.spin_disloc_timer.value(), self.DISLOC_HEAL_SPEED, 2.0, has_splint, has_pros, heal_rate)
+        )
+
+    def _sync_prosthetic_field_labels(self, limb: dict | None):
+        has_pros = safe_bool(((limb or {}).get("prostheticInfo") or {}).get("hasProsthetic"))
+        if has_pros:
+            self.lbl_skin.setText("Skin (Prosthetic --):")
+            self.lbl_muscle.setText("Integrity (Muscle):")
+            self.chk_broken.setText("Material Loss (Broken)")
+            self.chk_dislocated.setText("Bent Limb (Dislocated)")
+            self.spin_skin.setToolTip(
+                "Prosthetics ignore skinHealth (Limb.cs resets it to 100 and converts excess skin damage to muscleHealth * 0.05)."
+            )
+        else:
+            self.lbl_skin.setText("Skin Health:")
+            self.lbl_muscle.setText("Muscle Health:")
+            self.chk_broken.setText("Broken Bone")
+            self.chk_dislocated.setText("Dislocated")
+            self.spin_skin.setToolTip("")
+
+    def _make_timer_pair(self, title: str, spin) -> tuple[QWidget, QWidget, QLabel]:
+        ctrl = make_slider_spin_control(spin, slider_min=0.0, slider_max=100.0)
+        lbl_wrap, ctrl_wrap, sub_lbl = make_sublabel_pair(title, ctrl, "0m 00s")
+        spin.valueChanged.connect(lambda _val: self._update_timer_readouts())
+        return lbl_wrap, ctrl_wrap, sub_lbl
+
+    def set_show_all_fields(self, enabled: bool):
+        enabled = bool(enabled)
+        if self._show_all_fields == enabled:
+            return
+        self._show_all_fields = enabled
+        if self.data:
+            self._on_selection_changed()
+
     def _on_paperdoll_limb_clicked(self, idx: int):
         if 0 <= idx < self.table.rowCount():
             self.table.selectRow(idx)
@@ -389,13 +509,15 @@ class LimbsTab(QWidget):
             tags.append("Shrapnel")
         limbs = (self.data or {}).get("limbs") or []
         try:
-            l_idx = limbs.index(limb)
+            limb_idx = limbs.index(limb)
         except ValueError:
-            l_idx = -1
-        if l_idx >= 0 and self.data:
-            sp_item, _ = get_limb_splint(self.data, l_idx)
-            if sp_item:
-                tags.append(f"Splint ({sp_item})")
+            limb_idx = -1
+        if limb_idx >= 0 and self.data:
+            splint_id, _ = get_limb_splint(self.data, limb_idx)
+            if splint_id:
+                tags.append(f"Splint ({splint_id})")
+            if get_limb_chilled(self.data, limb_idx)[0]:
+                tags.append("Chilled")
         return ", ".join(tags) if tags else "OK"
 
     def populate_table(self):
@@ -471,6 +593,7 @@ class LimbsTab(QWidget):
         self.spin_disloc_timer.setValue(safe_float(limb.get("dislocationTimer"), 0.0, -9999.0, 100.0))
         band_val = safe_float(limb.get("bandageSlowAmount"), 0.0, 0.0, 1000.0)
         self.spin_bandage.setValue(band_val)
+        self.spin_disinfection.setValue(safe_float(limb.get("disinfectionTime"), 0.0, 0.0, 9999.0))
 
         can_amputate_or_pros = row > 2
         self.chk_broken.setChecked(safe_bool(limb.get("broken")))
@@ -484,12 +607,19 @@ class LimbsTab(QWidget):
         self.pros_box.setVisible(can_amputate_or_pros)
 
         can_splint = row > 1
-        sp_item, sp_cond = get_limb_splint(self.data, row)
+        splint_id, splint_cond = get_limb_splint(self.data, row)
         self.combo_splint.setEnabled(can_splint)
-        sp_idx = max(0, self.combo_splint.findData(sp_item)) if can_splint else 0
-        self.combo_splint.setCurrentIndex(sp_idx)
-        self.spin_splint_cond.setEnabled(can_splint and bool(sp_item))
-        self.spin_splint_cond.setValue(round(sp_cond * 100.0, 1))
+        splint_idx = max(0, self.combo_splint.findData(splint_id)) if can_splint else 0
+        self.combo_splint.setCurrentIndex(splint_idx)
+        self.spin_splint_cond.setEnabled(can_splint and bool(splint_id))
+        self.spin_splint_cond.setValue(round(splint_cond * 100.0, 1))
+
+        is_chilled, chill_t, chill_max = get_limb_chilled(self.data, row)
+        self.chk_chilled.setChecked(is_chilled)
+        self.spin_chill_time.setEnabled(is_chilled)
+        self.spin_chill_max.setEnabled(is_chilled)
+        self.spin_chill_time.setValue(chill_t)
+        self.spin_chill_max.setValue(chill_max)
 
         pros_info = limb.get("prostheticInfo") or {}
         has_pros = safe_bool(pros_info.get("hasProsthetic"))
@@ -507,7 +637,10 @@ class LimbsTab(QWidget):
         else:
             self.combo_prosthetic.setCurrentIndex(0)
 
-        custom_keys = [k for k in limb.keys() if k not in INSPECTOR_LIMB_KEYS]
+        if self._show_all_fields:
+            custom_keys = [k for k, v in limb.items() if not isinstance(v, (dict, list))]
+        else:
+            custom_keys = [k for k in limb.keys() if k not in INSPECTOR_LIMB_KEYS]
         self.table_custom.setRowCount(len(custom_keys))
         for c_idx, k in enumerate(sorted(custom_keys)):
             val = limb[k]
@@ -517,6 +650,8 @@ class LimbsTab(QWidget):
             self.table_custom.setItem(c_idx, 1, QTableWidgetItem(str(val)))
 
         self._is_updating = False
+        self._sync_prosthetic_field_labels(limb)
+        self._update_timer_readouts()
         sync_slider_groups(self)
 
     def _on_inspector_stat_changed(self):
@@ -539,6 +674,7 @@ class LimbsTab(QWidget):
         limb["dislocationTimer"] = self.spin_disloc_timer.value()
         band_val = self.spin_bandage.value()
         limb["bandageSlowAmount"] = band_val
+        limb["disinfectionTime"] = self.spin_disinfection.value()
 
         self._is_updating = True
         self.chk_has_shrapnel.setChecked(shrap_val > 0)
@@ -623,6 +759,8 @@ class LimbsTab(QWidget):
         self.spin_bleed.setValue(safe_float(limb.get("bleedAmount"), 0.0, 0.0, 100.0))
         self.chk_dismembered.setChecked(safe_bool(limb.get("dismembered")) if row > 2 else False)
         self._is_updating = False
+        self._sync_prosthetic_field_labels(limb)
+        self._update_timer_readouts()
         sync_slider_groups(self)
 
     def _on_splint_changed(self):
@@ -632,10 +770,33 @@ class LimbsTab(QWidget):
         limbs = self.data.get("limbs") or []
         if row <= 1 or not (0 <= row < len(limbs)):
             return
-        sp_item = self.combo_splint.currentData() or ""
+        splint_id = self.combo_splint.currentData() or ""
         cond = self.spin_splint_cond.value() / 100.0
-        set_limb_splint(self.data, row, sp_item, condition=cond)
-        self.spin_splint_cond.setEnabled(bool(sp_item))
+        set_limb_splint(self.data, row, splint_id, condition=cond)
+        self.spin_splint_cond.setEnabled(bool(splint_id))
+        self._update_timer_readouts()
+        self._update_table_row(row)
+
+    def _on_chilled_changed(self):
+        if self._is_updating or not self.data:
+            return
+        row = self.table.currentRow()
+        limbs = self.data.get("limbs") or []
+        if not (0 <= row < len(limbs)):
+            return
+        chilled = self.chk_chilled.isChecked()
+        t_left = self.spin_chill_time.value()
+        max_t = self.spin_chill_max.value()
+        if chilled and t_left <= 0.0:
+            t_left = 60.0
+            max_t = max(max_t, 60.0)
+            self._is_updating = True
+            self.spin_chill_time.setValue(t_left)
+            self.spin_chill_max.setValue(max_t)
+            self._is_updating = False
+        set_limb_chilled(self.data, row, chilled, time_left=t_left, max_time=max_t)
+        self.spin_chill_time.setEnabled(chilled)
+        self.spin_chill_max.setEnabled(chilled)
         self._update_table_row(row)
 
     def _on_prosthetic_changed(self):
@@ -744,9 +905,9 @@ class LimbsTab(QWidget):
     def _on_custom_cell_changed(self, row, col):
         if self._is_updating or not self.data or col != 1:
             return
-        l_row = self.table.currentRow()
+        limb_idx = self.table.currentRow()
         limbs = self.data.get("limbs") or []
-        if not (0 <= l_row < len(limbs)):
+        if not (0 <= limb_idx < len(limbs)):
             return
 
         key_item = self.table_custom.item(row, 0)
@@ -755,13 +916,16 @@ class LimbsTab(QWidget):
             return
 
         key = key_item.text().strip()
-        limb = limbs[l_row]
+        limb = limbs[limb_idx]
         new_val = parse_dynamic_value(val_item.text(), limb.get(key))
         limb[key] = new_val
         if str(new_val) != val_item.text().strip():
             self._is_updating = True
             val_item.setText(str(new_val))
             self._is_updating = False
+        if self._show_all_fields and key in INSPECTOR_LIMB_KEYS:
+            self._update_table_row(limb_idx)
+            self._on_selection_changed()
 
     def _on_add_custom_field(self):
         row = self.table.currentRow()
@@ -783,19 +947,19 @@ class LimbsTab(QWidget):
         self._on_selection_changed()
 
     def _on_del_custom_field(self):
-        l_row = self.table.currentRow()
+        limb_idx = self.table.currentRow()
         limbs = self.data.get("limbs") or []
-        if not (0 <= l_row < len(limbs)):
+        if not (0 <= limb_idx < len(limbs)):
             return
 
-        c_row = self.table_custom.currentRow()
-        if c_row < 0:
+        comp_row = self.table_custom.currentRow()
+        if comp_row < 0:
             return
 
-        key_item = self.table_custom.item(c_row, 0)
+        key_item = self.table_custom.item(comp_row, 0)
         if key_item:
             key = key_item.text().strip()
-            limbs[l_row].pop(key, None)
+            limbs[limb_idx].pop(key, None)
             self._on_selection_changed()
 
     def _on_heal_selected_limb(self):
@@ -818,6 +982,7 @@ class LimbsTab(QWidget):
             "bleedAmount": 0.0,
             "blockedBleeding": False,
             "bandageSlowAmount": 0.0,
+            "disinfectionTime": 0.0,
             "shrapnel": 0,
             "dismembered": False,
         })
@@ -826,6 +991,7 @@ class LimbsTab(QWidget):
                 limb[t_key] = 0.0
         clear_limb_tourniquets(self.data.get("limbComponents"), [row])
         clear_limb_splints(self.data.get("limbComponents"), [row])
+        set_limb_chilled(self.data, row, False)
         self._update_table_row(row)
         self._on_selection_changed()
 

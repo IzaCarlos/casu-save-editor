@@ -53,6 +53,12 @@ class SettingsDialog(QDialog):
         self.chk_confirm_actions = QCheckBox("Confirm bulk heal / destructive actions")
         grid.addWidget(self.chk_confirm_actions, 3, 0, 1, 2)
 
+        self.chk_show_all_limb_fields = QCheckBox("Show all limb fields in Limbs table (not just hidden ones)")
+        self.chk_show_all_limb_fields.setToolTip(
+            "When enabled, Custom Limb Fields lists every scalar field on the selected limb alongside slider controls."
+        )
+        grid.addWidget(self.chk_show_all_limb_fields, 4, 0, 1, 2)
+
         layout.addWidget(ui_box)
 
         paths_box = QGroupBox("Save Directory")
@@ -89,6 +95,7 @@ class SettingsDialog(QDialog):
         self.combo_input_mode.setCurrentIndex(m_idx)
         self.chk_tab_anims.setChecked(bool(self._prefs.get("tab_animations", True)))
         self.chk_confirm_actions.setChecked(bool(self._prefs.get("confirm_actions", True)))
+        self.chk_show_all_limb_fields.setChecked(bool(self._prefs.get("show_all_limb_fields", False)))
 
     def _on_browse_dir(self):
         chosen = QFileDialog.getExistingDirectory(self, "Choose Save Folder", self.lbl_save_dir.text())
@@ -105,6 +112,7 @@ class SettingsDialog(QDialog):
             "input_mode": self.combo_input_mode.currentData() or "spinbox",
             "tab_animations": self.chk_tab_anims.isChecked(),
             "confirm_actions": self.chk_confirm_actions.isChecked(),
+            "show_all_limb_fields": self.chk_show_all_limb_fields.isChecked(),
         }
 
     def _on_apply(self):

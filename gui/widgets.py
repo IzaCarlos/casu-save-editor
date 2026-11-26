@@ -5,6 +5,7 @@ import random
 from PyQt6.QtWidgets import (
     QWidget,
     QHBoxLayout,
+    QVBoxLayout,
     QLabel,
     QSlider,
     QSpinBox,
@@ -804,6 +805,31 @@ def make_slider_spin_control(
 
     apply_input_mode_to_group(box, get_preferences().get("input_mode", "spinbox"))
     return box
+
+
+def make_sublabel_pair(label_text: str, ctrl_widget: QWidget, sub_text: str = "") -> tuple[QWidget, QWidget, QLabel]:
+    """Aligns field label to control's vertical center while hanging a tiny readout underneath."""
+    lbl_wrap = QWidget()
+    lbl_v = QVBoxLayout(lbl_wrap)
+    lbl_v.setContentsMargins(0, 0, 0, 0)
+    lbl_v.setSpacing(1)
+    title_lbl = QLabel(label_text)
+    title_lbl.setMinimumHeight(max(22, ctrl_widget.sizeHint().height()))
+    title_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    spacer = QLabel(" ")
+    spacer.setStyleSheet("font-size: 10px;")
+    lbl_v.addWidget(title_lbl)
+    lbl_v.addWidget(spacer)
+
+    ctrl_wrap = QWidget()
+    ctrl_v = QVBoxLayout(ctrl_wrap)
+    ctrl_v.setContentsMargins(0, 0, 0, 0)
+    ctrl_v.setSpacing(1)
+    sub_lbl = QLabel(sub_text)
+    sub_lbl.setStyleSheet("font-size: 10px; color: #94a3b8; padding-left: 2px;")
+    ctrl_v.addWidget(ctrl_widget)
+    ctrl_v.addWidget(sub_lbl)
+    return lbl_wrap, ctrl_wrap, sub_lbl
 
 
 def apply_input_mode_to_group(group: QWidget, mode: str) -> None:

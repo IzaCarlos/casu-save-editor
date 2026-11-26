@@ -230,7 +230,24 @@ class PaperdollWidget(QWidget):
             return True
         return safe_bool(self.limbs[idx].get("splinted"))
 
-    def _collect_wound_icons(self, limb: dict, has_tourniquet: bool = False) -> list[tuple[str, QColor]]:
+    def _chilled_tint(self, idx: int) -> QColor | None:
+        # WoundView.cs: Color.Lerp(Color.gray, (54, 137, 255), timeLeft / maxTime)
+        if not (0 <= idx < len(self.limbs)) or safe_bool(self.limbs[idx].get("dismembered")):
+            return None
+        comp = self.limb_components[idx] if idx < len(self.limb_components) and isinstance(self.limb_components[idx], dict) else {}
+        for k, v in comp.items():
+            if "ChilledLimb" in str(k) and isinstance(v, dict):
+                t_left = safe_float(v.get("timeLeft"), 0.0)
+                if t_left > 0.0:
+                    max_t = max(0.01, safe_float(v.get("maxTime"), t_left))
+                    t = max(0.0, min(1.0, t_left / max_t))
+                    r = round(128 + (54 - 128) * t)
+                    g = round(128 + (137 - 128) * t)
+                    b = round(128 + (255 - 128) * t)
+                    return QColor(r, g, b, 255)
+        return None
+
+    def _collect_wound_icons(self, limb: dict, has_tourniquet: bool = False, has_splint: bool = False, chill_tint: QColor | None = None) -> list[tuple[str, QColor]]:
         # TODO: modded prosthetics only show tint/name, no custom sprite lookup from DLLs
         if safe_bool(limb.get("dismembered")):
             return []
@@ -250,16 +267,18 @@ class PaperdollWidget(QWidget):
                 base = "midbleedingbandaged.png" if bandaged else "midbleeding.png"
             else:
                 base = "smallbleedingbandaged.png" if bandaged else "smallbleeding.png"
-            bt_col = _bleed_gradient_color(bleed)
-            icons.append((base, bt_col))
+            bleed_col = _bleed_gradient_color(bleed)
+            icons.append((base, bleed_col))
 
         inf = safe_float(limb.get("infectionAmount"), 0.0, 0.0)
         infected = safe_bool(limb.get("infected"))
         if inf >= 25.0 or infected:
+            # game hides mild infection icons until >= 25% (unless revealed in-run via showInfection)
             it = min(1.0, inf / 100.0)
-            icol = QColor(int(255 - 92 * it), int(255 * (1.0 - it)), int(255 - 73 * it), 255)
-            icons.append(("infectionup.png" if infected else "infection.png", icol))
+            inf_col = QColor(int(255 - 92 * it), int(255 * (1.0 - it)), int(255 - 73 * it), 255)
+            icons.append(("infectionup.png" if infected else "infection.png", inf_col))
 
+        # WoundView.cs never hides broken/materialloss under a splint (only bleed gets masked by TotalBleedAmount)
         if safe_bool(limb.get("broken")):
             ht = max(0.0, min(1.0, safe_float(limb.get("boneHealTimer"), 100.0) * 0.01))
             c = int(255 * (1.0 - ht))
@@ -277,6 +296,9 @@ class PaperdollWidget(QWidget):
 
         if safe_int(limb.get("shrapnel"), 0) > 0:
             icons.append(("shrapnel.png", QColor(173, 106, 54, 255)))
+
+        if chill_tint is not None:
+            icons.append(("chilled.png", chill_tint))
 
         return icons
 
@@ -410,7 +432,9 @@ class PaperdollWidget(QWidget):
             if idx >= len(self.limbs):
                 continue
             has_tq = self._tourniquet_tint(idx) is not None
-            status_icons = self._collect_wound_icons(self.limbs[idx], has_tourniquet=has_tq)
+            has_sp = self._has_splint(idx)
+            chill_tint = self._chilled_tint(idx)
+            status_icons = self._collect_wound_icons(self.limbs[idx], has_tourniquet=has_tq, has_splint=has_sp, chill_tint=chill_tint)
             if not status_icons:
                 continue
             lerp = self._lerp[idx] if idx < len(self._lerp) else 0.0
@@ -448,13 +472,17 @@ class PaperdollWidget(QWidget):
             name = LIMB_NAMES[idx] if idx < len(LIMB_NAMES) else f"Limb {idx}"
             skin = safe_float(limb.get("skinHealth"), 100.0)
             muscle = safe_float(limb.get("muscleHealth"), 100.0)
+            has_pros = safe_bool((limb.get("prostheticInfo") or {}).get("hasProsthetic"))
             flags = []
             if safe_bool(limb.get("dismembered")):
                 flags.append("Dismembered")
             if safe_bool(limb.get("broken")):
-                flags.append("Broken")
+                brk_label = "Material Loss" if has_pros else "Broken"
+                flags.append(f"{brk_label} (Splinted)" if self._has_splint(idx) else brk_label)
+            elif self._has_splint(idx):
+                flags.append("Splinted")
             if safe_bool(limb.get("dislocated")):
-                flags.append("Dislocated")
+                flags.append("Bent Limb" if has_pros else "Dislocated")
             if safe_float(limb.get("bleedAmount"), 0.0) > 0:
                 bleed_amt = safe_float(limb.get("bleedAmount"), 0.0)
                 if self._tourniquet_tint(idx) is not None:
@@ -467,9 +495,14 @@ class PaperdollWidget(QWidget):
                 flags.append("Bandaged")
             if safe_int(limb.get("shrapnel"), 0) > 0:
                 flags.append(f"Shrapnel x{safe_int(limb.get('shrapnel'), 0)}")
+            if self._chilled_tint(idx) is not None:
+                flags.append("Chilled")
             if safe_bool(limb.get("infected")) or safe_float(limb.get("infectionAmount"), 0.0) >= 25.0:
                 flags.append(f"Infected {safe_float(limb.get('infectionAmount'), 0.0):.0f}%")
-            tip = f"{name}\nSkin: {skin:.1f}% | Muscle: {muscle:.1f}%"
+            if has_pros:
+                tip = f"{name} (Prosthetic)\nIntegrity (Muscle): {muscle:.1f}%"
+            else:
+                tip = f"{name}\nSkin: {skin:.1f}% | Muscle: {muscle:.1f}%"
             if flags:
                 tip += "\n" + ", ".join(flags)
             QToolTip.showText(event.globalPosition().toPoint(), tip, self)

@@ -21,6 +21,7 @@ from core.item_meta import (
     PLUSHIE_SPRITES,
     BATTERY_CHARGES,
     STANDARD_MANAGED_COMPONENTS,
+    EPDA_COMP_KEY,
     CUSTOM_CONTAINER_IDS,
     CUSTOM_NON_CONTAINER_IDS,
     DYNAMIC_CONTAINER_IDS,
@@ -253,6 +254,17 @@ class ItemsInspectorMixin:
         plush_layout.addWidget(self.btn_ins_plush_rand)
         inspect_layout.addWidget(self.frame_ins_plushie)
 
+        # ePDA read flag
+        self.frame_ins_epda = QFrame()
+        epda_layout = QHBoxLayout(self.frame_ins_epda)
+        epda_layout.setContentsMargins(0, 0, 0, 0)
+        self.chk_ins_epda_read = QCheckBox("ePDA Has Been Read")
+        self.chk_ins_epda_read.setToolTip("Maps to EPdaScript.hasBeenRead")
+        self.chk_ins_epda_read.stateChanged.connect(self._on_ins_epda_read_toggled)
+        epda_layout.addWidget(self.chk_ins_epda_read)
+        epda_layout.addStretch()
+        inspect_layout.addWidget(self.frame_ins_epda)
+
         # Condition editor
         self.frame_ins_cond = QFrame()
         cond_layout = QHBoxLayout(self.frame_ins_cond)
@@ -330,6 +342,7 @@ class ItemsInspectorMixin:
             self.frame_ins_mag,
             self.frame_ins_gun,
             self.frame_ins_plushie,
+            self.frame_ins_epda,
             self.frame_ins_cond,
             self.frame_ins_common,
             self.frame_ins_components,
@@ -442,12 +455,14 @@ class ItemsInspectorMixin:
         is_mag = is_magazine_item(item_id, comp)
         is_gun = is_gun_item(item_id, comp)
         is_plush = is_plushie_item(item_id, comp)
+        is_epda = (item_id == "epda") or (isinstance(comp, dict) and EPDA_COMP_KEY in comp)
 
         self.frame_ins_liquid.setVisible(is_liq)
         self.frame_ins_battery.setVisible(is_bat)
         self.frame_ins_mag.setVisible(is_mag)
         self.frame_ins_gun.setVisible(is_gun)
         self.frame_ins_plushie.setVisible(is_plush)
+        self.frame_ins_epda.setVisible(is_epda)
         self.frame_ins_cond.setVisible(not is_liq and not is_bat)
         self.frame_ins_common.setVisible(True)
         # TODO: custom modded container toggle resets between app runs
@@ -463,6 +478,12 @@ class ItemsInspectorMixin:
             self.combo_ins_plush.blockSignals(True)
             self.combo_ins_plush.setCurrentIndex(plush_idx + 1 if 0 <= plush_idx < len(PLUSHIE_SPRITES) else 0)
             self.combo_ins_plush.blockSignals(False)
+
+        if is_epda:
+            epda_comp = (comp or {}).get(EPDA_COMP_KEY) or {}
+            self.chk_ins_epda_read.blockSignals(True)
+            self.chk_ins_epda_read.setChecked(safe_bool(epda_comp.get("hasBeenRead"), False))
+            self.chk_ins_epda_read.blockSignals(False)
 
         if is_bat:
             bat_state = get_battery_state(item, comp)
@@ -590,7 +611,7 @@ class ItemsInspectorMixin:
         self.frame_ins_components.setVisible((not is_vanilla) or (len(rows) > 0))
         self.table_components.blockSignals(False)
 
-    def _on_component_cell_changed(self, c_row: int, col: int):
+    def _on_component_cell_changed(self, comp_row: int, col: int):
         if self._is_updating or not self.data or col != 2:
             return
         item_idx = self._selected_item_index()
@@ -598,25 +619,26 @@ class ItemsInspectorMixin:
         if not (0 <= item_idx < len(item_comps)):
             return
         comp = item_comps[item_idx]
-        c_item = self.table_components.item(c_row, 0)
-        f_item = self.table_components.item(c_row, 1)
-        v_item = self.table_components.item(c_row, 2)
-        if not (c_item and f_item and v_item):
+        comp_cell = self.table_components.item(comp_row, 0)
+        field_cell = self.table_components.item(comp_row, 1)
+        val_cell = self.table_components.item(comp_row, 2)
+        if not (comp_cell and field_cell and val_cell):
             return
-        c_key = c_item.data(Qt.ItemDataRole.UserRole)
-        f_key = f_item.text()
-        if c_key not in comp:
+        comp_key = comp_cell.data(Qt.ItemDataRole.UserRole)
+        field_key = field_cell.text()
+        if comp_key not in comp:
             return
-        if isinstance(comp[c_key], dict):
-            prev = comp[c_key].get(f_key)
-            new_val = parse_dynamic_value(v_item.text(), prev)
-            comp[c_key][f_key] = new_val
+        # yes, Unity really jams arbitrary per-component dicts inside a parallel array indexed by item order
+        if isinstance(comp[comp_key], dict):
+            prev = comp[comp_key].get(field_key)
+            new_val = parse_dynamic_value(val_cell.text(), prev)
+            comp[comp_key][field_key] = new_val
         else:
-            new_val = parse_dynamic_value(v_item.text(), comp[c_key])
-            comp[c_key] = new_val
-        if str(new_val) != v_item.text().strip():
+            new_val = parse_dynamic_value(val_cell.text(), comp[comp_key])
+            comp[comp_key] = new_val
+        if str(new_val) != val_cell.text().strip():
             self.table_components.blockSignals(True)
-            v_item.setText(str(new_val))
+            val_cell.setText(str(new_val))
             self.table_components.blockSignals(False)
         self._update_single_row_display(item_idx)
 
@@ -630,20 +652,20 @@ class ItemsInspectorMixin:
             return
         comp = item_comps[item_idx]
         existing = list(comp.keys()) if isinstance(comp, dict) else []
-        c_key, ok = QInputDialog.getItem(
+        comp_key, ok = QInputDialog.getItem(
             self, "Add Component Field", "Component Key:", existing or ["CustomComponent"], 0, True
         )
-        if not ok or not c_key.strip():
+        if not ok or not comp_key.strip():
             return
-        f_key, ok = QInputDialog.getText(self, "Add Component Field", "Field Name:")
-        if not ok or not f_key.strip():
+        field_key, ok = QInputDialog.getText(self, "Add Component Field", "Field Name:")
+        if not ok or not field_key.strip():
             return
-        val_txt, ok = QInputDialog.getText(self, "Add Component Field", f"Value for '{f_key.strip()}':")
+        val_txt, ok = QInputDialog.getText(self, "Add Component Field", f"Value for '{field_key.strip()}':")
         if not ok:
             return
-        comp_dict = comp.setdefault(c_key.strip(), {})
+        comp_dict = comp.setdefault(comp_key.strip(), {})
         if isinstance(comp_dict, dict):
-            comp_dict[f_key.strip()] = parse_dynamic_value(val_txt)
+            comp_dict[field_key.strip()] = parse_dynamic_value(val_txt)
         is_van = str(items[item_idx].get("id") or "") in ITEM_METADATA
         self._populate_inspector_components(comp, is_vanilla=is_van)
         self._update_single_row_display(item_idx)
@@ -654,20 +676,20 @@ class ItemsInspectorMixin:
         item_idx = self._selected_item_index()
         items = self.data.get("items") or []
         item_comps = self.data.get("itemComponents") or []
-        c_row = self.table_components.currentRow()
-        if not (0 <= item_idx < len(item_comps)) or not (0 <= item_idx < len(items)) or c_row < 0:
+        comp_row = self.table_components.currentRow()
+        if not (0 <= item_idx < len(item_comps)) or not (0 <= item_idx < len(items)) or comp_row < 0:
             return
         comp = item_comps[item_idx]
-        c_item = self.table_components.item(c_row, 0)
-        f_item = self.table_components.item(c_row, 1)
-        if not (c_item and f_item):
+        comp_cell = self.table_components.item(comp_row, 0)
+        field_cell = self.table_components.item(comp_row, 1)
+        if not (comp_cell and field_cell):
             return
-        c_key = c_item.data(Qt.ItemDataRole.UserRole)
-        f_key = f_item.text()
-        if isinstance(comp.get(c_key), dict):
-            comp[c_key].pop(f_key, None)
-            if not comp[c_key]:
-                comp.pop(c_key, None)
+        comp_key = comp_cell.data(Qt.ItemDataRole.UserRole)
+        field_key = field_cell.text()
+        if isinstance(comp.get(comp_key), dict):
+            comp[comp_key].pop(field_key, None)
+            if not comp[comp_key]:
+                comp.pop(comp_key, None)
         is_van = str(items[item_idx].get("id") or "") in ITEM_METADATA
         self._populate_inspector_components(comp, is_vanilla=is_van)
         self._update_single_row_display(item_idx)
@@ -929,6 +951,26 @@ class ItemsInspectorMixin:
         if not self.data:
             return
         self.combo_ins_plush.setCurrentIndex(random.randrange(len(PLUSHIE_SPRITES)) + 1)
+
+    def _on_ins_epda_read_toggled(self):
+        if self._is_updating or not self.data:
+            return
+        item_idx = self._selected_item_index()
+        items = self.data.get("items") or []
+        item_comps = self.data.get("itemComponents") or []
+        if not (0 <= item_idx < len(items)):
+            return
+        while len(item_comps) <= item_idx:
+            item_comps.append({})
+        comp = item_comps[item_idx]
+        if not isinstance(comp, dict):
+            comp = {}
+            item_comps[item_idx] = comp
+        epda = comp.setdefault(EPDA_COMP_KEY, {"savedIndex": -1, "hasBeenRead": False})
+        epda["hasBeenRead"] = self.chk_ins_epda_read.isChecked()
+        is_van = str(items[item_idx].get("id") or "") in ITEM_METADATA
+        self._populate_inspector_components(comp, is_vanilla=is_van)
+        self._update_single_row_display(item_idx)
 
     def _on_ins_label_edited(self):
         if self._is_updating or not self.data:
