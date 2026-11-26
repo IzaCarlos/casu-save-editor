@@ -38,9 +38,11 @@ _ITEMS_DIR = os.path.join(_ROOT_DIR, "assets", "items")
 _PLUSHIES_DIR = os.path.join(_ROOT_DIR, "assets", "plushies")
 _PAPERDOLL_DIR = os.path.join(_ROOT_DIR, "assets", "paperdoll")
 _WOUNDS_DIR = os.path.join(_ROOT_DIR, "assets", "wounds")
+_LAYERS_DIR = os.path.join(_ROOT_DIR, "assets", "layers")
 _DROPLET_PATH = os.path.join(_ROOT_DIR, "assets", "droplet.png")
 
 _ICON_CACHE: dict[str, QIcon] = {}
+_LAYER_ICON_CACHE: dict[str, QIcon] = {}
 _PLUSHIE_ICON_CACHE: dict[int, QIcon] = {}
 _PLUSH_RANDOM_ASSIGN: dict[int, int] = {}
 _LIQUID_ICON_CACHE: dict[str, QIcon] = {}
@@ -474,6 +476,15 @@ def get_wound_pixmap(filename: str) -> QPixmap:
     pm = QPixmap(path) if os.path.isfile(path) else QPixmap()
     _PIXMAP_CACHE[key] = pm
     return pm
+
+
+def get_layer_icon(filename: str) -> QIcon:
+    if filename in _LAYER_ICON_CACHE:
+        return _LAYER_ICON_CACHE[filename]
+    path = os.path.join(_LAYERS_DIR, filename)
+    icon = QIcon(path) if os.path.isfile(path) else QIcon()
+    _LAYER_ICON_CACHE[filename] = icon
+    return icon
 
 
 def setup_searchable_combo(combo: QComboBox, entries: list[str], icon_fn=None) -> None:

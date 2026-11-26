@@ -1,10 +1,39 @@
 import math
 
 # CAS:U Save editor constants
-VERSION = "1.29.1.0"
+VERSION = "1.30.1.1"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647
+
+# 11 playable layers (0..10); 11 (The Lab) excluded from layer selector
+BIOME_LAYERS = (
+    (0, "Gravel Lands", "Gravel_lands_icon.png"),
+    (1, "Deeper Gravel Lands", "Deeper_gravel_lands_icon.png"),
+    (2, "Dried Desert", "Dried_desert_icon.png"),
+    (3, "Wasteland", "Wasteland_icon.png"),
+    (4, "Overgrown Depths", "Overgrown_depths_icon.png"),
+    (5, "Frozen Chasm", "Frozen_chasm_icon.png"),
+    (6, "Fungal Pools", "Fungal_pools_icon.png"),
+    (7, "Crystalline Hollow", "Crystalline_hollow_icon.png"),
+    (8, "Geothermal Vents", "Geothermal_vents_icon.png"),
+    (9, "Where We Must Reach", "Where_we_must_reach_icon.png"),
+    (10, "Crimson Ascent", "Crimson_ascent_icon.png"),
+)
+
+
+def get_biome_layer_info(biome_idx: int) -> tuple[str, str]:
+    """Returns normalized (english_name, icon_filename) for a save's biome index."""
+    for idx, name, icon_file in BIOME_LAYERS:
+        if idx == biome_idx:
+            return name, icon_file
+    if biome_idx == 11:
+        return "The Lab", ""
+    clamped = max(0, min(10, biome_idx))
+    for idx, name, _ in BIOME_LAYERS:
+        if idx == clamped:
+            return f"Unknown ({biome_idx} -> {name})", ""
+    return f"Unknown ({biome_idx})", ""
 
 # Allowed option values for user-selectable editor preferences (shared between desktop & web)
 PREF_CHOICES = {

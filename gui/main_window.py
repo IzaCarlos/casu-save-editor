@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QTimer, QVariantAnimation, QEasingCurve, QElapsedTimer
 from PyQt6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter, QCursor
 
-from core.constants import VERSION, DEFAULT_PREFS, safe_int
+from core.constants import VERSION, DEFAULT_PREFS, get_biome_layer_info, safe_int, safe_bool
 from core.item_meta import get_orphaned_indices
 from core.save_io import load_sv, save_sv, load_sv_bytes, dump_sv_bytes, get_default_save_path, restore_backup, has_backup
 from core.modifier import full_heal_everything
@@ -32,7 +32,7 @@ from gui.tab_run import RunTab
 from gui.tab_raw_json import RawJsonTab
 from gui.themes import get_theme_style, get_theme_colors
 from gui.settings_dialog import SettingsDialog
-from gui.widgets import NoWheelComboBox, apply_input_mode_to_widget, confirm_dialog
+from gui.widgets import NoWheelComboBox, apply_input_mode_to_widget, confirm_dialog, get_layer_icon
 
 
 class _TabVeilOverlay(QWidget):
@@ -208,6 +208,16 @@ class MainWindow(QMainWindow):
         self.lbl_file_meta.setStyleSheet("color: #64748b; font-weight: 600;")
         drop_layout.addWidget(self.lbl_file_meta)
 
+        self.lbl_layer_icon = QLabel()
+        self.lbl_layer_icon.setFixedSize(18, 18)
+        self.lbl_layer_icon.setVisible(False)
+        drop_layout.addWidget(self.lbl_layer_icon)
+
+        self.lbl_chipped_meta = QLabel()
+        self.lbl_chipped_meta.setStyleSheet("color: #64748b; font-weight: 600;")
+        self.lbl_chipped_meta.setVisible(False)
+        drop_layout.addWidget(self.lbl_chipped_meta)
+
         self._drop_row_host = QWidget()
         drop_host_lay = QVBoxLayout(self._drop_row_host)
         drop_host_lay.setContentsMargins(0, 0, 0, 0)
@@ -344,6 +354,8 @@ class MainWindow(QMainWindow):
             self.lbl_drop.setStyleSheet(f"color: {colors['muted']}; font-weight: 500;")
         if hasattr(self, "lbl_file_meta") and self.data:
             self.lbl_file_meta.setStyleSheet(f"color: {colors['accent']}; font-weight: 600;")
+        if hasattr(self, "lbl_chipped_meta") and self.data:
+            self.lbl_chipped_meta.setStyleSheet(f"color: {colors['accent']}; font-weight: 600;")
         mode = self._prefs.get("input_mode", "spinbox")
         if mode != self._applied_input_mode:
             self._applied_input_mode = mode
@@ -558,14 +570,32 @@ class MainWindow(QMainWindow):
 
         items_cnt = len(self.data.get("items") or [])
         limbs_cnt = len(self.data.get("limbs") or [])
-        biome = safe_int(self.data.get("biome"), 1)
+        biome_idx = safe_int(self.data.get("biome"), 0)
+        layer_name, layer_icon_file = get_biome_layer_info(biome_idx)
+
+        unchipped = (biome_idx == 11)
+        for entry in self.data.get("runSettings") or []:
+            if isinstance(entry, dict) and entry.get("Item1") == "unchipped":
+                unchipped = safe_bool(entry.get("Item2"), False)
+                break
+        is_chipped = not unchipped
 
         if byte_size is not None:
             self.lbl_drop.setText(f"{display_name} ({byte_size / 1024.0:.1f} KB)")
         else:
             self.lbl_drop.setText(display_name)
-        self.lbl_file_meta.setText(f"{items_cnt} items | {limbs_cnt} limbs | Biome {biome}")
+        self.lbl_file_meta.setText(f"{items_cnt} items | {limbs_cnt} limbs | Layer {layer_name}")
         self.lbl_file_meta.setStyleSheet("color: #818cf8; font-weight: 600;")
+        pm_layer = get_layer_icon(layer_icon_file).pixmap(18, 18) if layer_icon_file else None
+        if pm_layer is not None and not pm_layer.isNull():
+            self.lbl_layer_icon.setPixmap(pm_layer)
+            self.lbl_layer_icon.setVisible(True)
+        else:
+            self.lbl_layer_icon.clear()
+            self.lbl_layer_icon.setVisible(False)
+        self.lbl_chipped_meta.setText(f"| Chipped: {is_chipped}")
+        self.lbl_chipped_meta.setStyleSheet("color: #818cf8; font-weight: 600;")
+        self.lbl_chipped_meta.setVisible(True)
         self.status.showMessage(f"Loaded '{file_path or display_name}' successfully.")
 
         if not self.upload_only:

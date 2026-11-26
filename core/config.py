@@ -22,6 +22,7 @@ def save_config(cfg: dict) -> None:
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
     except Exception:
+        # Who cares? Shit's fucked if it somehow reaches here. /shrug
         pass
 
 

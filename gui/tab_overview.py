@@ -6,12 +6,10 @@ from PyQt6.QtWidgets import (
     QGroupBox,
     QLabel,
     QCheckBox,
-    QPushButton,
     QScrollArea,
-    QMessageBox,
 )
-from core.constants import safe_int, safe_float, safe_bool
-from core.modifier import unmark_cheated, full_heal_everything, clear_toxins_and_rads, reset_last_stand
+from PyQt6.QtCore import QSize
+from core.constants import BIOME_LAYERS, safe_int, safe_float, safe_bool
 from core.item_meta import (
     PAINKILLERS_COMP_KEY,
     ANTIDEPRESSANTS_COMP_KEY,
@@ -26,6 +24,7 @@ from gui.widgets import (
     sync_slider_groups,
     NoWheelComboBox,
     enable_smooth_scrolling,
+    get_layer_icon,
 )
 
 
@@ -65,44 +64,6 @@ class OverviewTab(QWidget):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(12)
 
-        actions_box = QGroupBox("Quick Actions")
-        actions_layout = QHBoxLayout(actions_box)
-        actions_layout.setSpacing(8)
-
-        self.btn_full_heal = QPushButton("Full Heal (Vitals, Claws && Limbs)")
-        self.btn_full_heal.setToolTip("Restores vitals, claws, Last Stand state, opiates/meds, mindwipe, and all 15 limbs (preserves weightOffset).")
-        self.btn_full_heal.setStyleSheet(
-            "QPushButton { background-color: #0d9488; border-color: #14b8a6; color: #ffffff; font-weight: 600; }"
-            "QPushButton:hover { background-color: #14b8a6; }"
-        )
-        self.btn_full_heal.clicked.connect(self._on_full_heal)
-        actions_layout.addWidget(self.btn_full_heal)
-
-        self.btn_clear_toxins = QPushButton("Clear Toxins, Rads && Meds")
-        self.btn_clear_toxins.setToolTip("Clears venom, radiation, sickness, sepsis, internal bleeding, caffeine, brain grow, opiates, antidepressants, and sleeping pills.")
-        self.btn_clear_toxins.setStyleSheet(
-            "QPushButton { background-color: #4f46e5; border-color: #6366f1; color: #ffffff; font-weight: 600; }"
-            "QPushButton:hover { background-color: #6366f1; }"
-        )
-        self.btn_clear_toxins.clicked.connect(self._on_clear_toxins)
-        actions_layout.addWidget(self.btn_clear_toxins)
-
-        self.btn_reset_last_stand = QPushButton("Reset Last Stand && Slowdown")
-        self.btn_reset_last_stand.setToolTip("Resets Last Stand roll flags/timer, bad sleep, and temporary slowdown.")
-        self.btn_reset_last_stand.clicked.connect(self._on_reset_last_stand)
-        actions_layout.addWidget(self.btn_reset_last_stand)
-
-        self.btn_uncheat = QPushButton("Unmark Cheated (Enable Achievements)")
-        self.btn_uncheat.setStyleSheet(
-            "QPushButton { background-color: #059669; border-color: #10b981; color: #ffffff; font-weight: 600; }"
-            "QPushButton:hover { background-color: #10b981; }"
-        )
-        self.btn_uncheat.clicked.connect(self._on_uncheat)
-        actions_layout.addWidget(self.btn_uncheat)
-
-        actions_layout.addStretch()
-        layout.addWidget(actions_box)
-
         meta_box = QGroupBox("World / Run")
         meta_grid = QGridLayout(meta_box)
         _setup_two_col_grid(meta_grid)
@@ -114,8 +75,11 @@ class OverviewTab(QWidget):
         meta_grid.addWidget(self.chk_merc, 0, 2, 1, 2)
 
         meta_grid.addWidget(QLabel("Biome Layer:"), 1, 0)
-        self.spin_biome = int_spin(1, 999)
-        meta_grid.addWidget(self.spin_biome, 1, 1)
+        self.combo_biome = NoWheelComboBox()
+        self.combo_biome.setIconSize(QSize(18, 18))
+        for b_idx, b_name, b_icon in BIOME_LAYERS:
+            self.combo_biome.addItem(get_layer_icon(b_icon), f"| {b_name} ({b_idx})", b_idx)
+        meta_grid.addWidget(self.combo_biome, 1, 1)
 
         meta_grid.addWidget(QLabel("Endless Loops:"), 1, 2)
         self.spin_loops = int_spin(0, 9999)
@@ -139,7 +103,7 @@ class OverviewTab(QWidget):
         char_grid = QGridLayout(char_box)
         _setup_two_col_grid(char_grid)
 
-        char_grid.addWidget(QLabel("Character ID (cId):"), 0, 0)
+        char_grid.addWidget(QLabel("Sawian ID (cId):"), 0, 0)
         self.spin_cid = int_spin(0, 999999999)
         char_grid.addWidget(self.spin_cid, 0, 1)
 
@@ -163,6 +127,28 @@ class OverviewTab(QWidget):
         char_grid.addWidget(self.spin_cver, 2, 1)
 
         layout.addWidget(char_box)
+
+        skills_box = QGroupBox("Skills")
+        skills_grid = QGridLayout(skills_box)
+        skills_grid.setHorizontalSpacing(14)
+        skills_grid.setVerticalSpacing(8)
+        skills_grid.setColumnStretch(1, 1)
+        skills_grid.setColumnStretch(3, 1)
+        skills_grid.setColumnStretch(5, 1)
+
+        skills_grid.addWidget(QLabel("STR:"), 0, 0)
+        self.spin_str = int_spin(1, 999)
+        skills_grid.addWidget(self.spin_str, 0, 1)
+
+        skills_grid.addWidget(QLabel("RES:"), 0, 2)
+        self.spin_res = int_spin(1, 999)
+        skills_grid.addWidget(self.spin_res, 0, 3)
+
+        skills_grid.addWidget(QLabel("INT:"), 0, 4)
+        self.spin_int = int_spin(1, 999)
+        skills_grid.addWidget(self.spin_int, 0, 5)
+
+        layout.addWidget(skills_box)
 
         vitals_box = QGroupBox("Vitals")
         vitals_grid = QGridLayout(vitals_box)
@@ -209,8 +195,10 @@ class OverviewTab(QWidget):
         flags_row = QHBoxLayout()
         flags_row.setSpacing(14)
         self.chk_disfigured = QCheckBox("Disfigured")
+        # look at me in the eyes
         self.chk_eye_gone = QCheckBox("One Eye Gone")
         self.chk_both_eyes_gone = QCheckBox("Both Eyes Gone")
+        # actually don't look at me
         self.chk_embolism = QCheckBox("Pulmonary Embolism")
         self.chk_fib_forced = QCheckBox("Fibrillation Forced")
         self.chk_mindwipe = QCheckBox("Mindwiped (MindwipeScript)")
@@ -296,28 +284,6 @@ class OverviewTab(QWidget):
 
         layout.addWidget(last_stand_box)
 
-        skills_box = QGroupBox("Skills")
-        skills_grid = QGridLayout(skills_box)
-        skills_grid.setHorizontalSpacing(14)
-        skills_grid.setVerticalSpacing(8)
-        skills_grid.setColumnStretch(1, 1)
-        skills_grid.setColumnStretch(3, 1)
-        skills_grid.setColumnStretch(5, 1)
-
-        skills_grid.addWidget(QLabel("STR:"), 0, 0)
-        self.spin_str = int_spin(1, 999)
-        skills_grid.addWidget(self.spin_str, 0, 1)
-
-        skills_grid.addWidget(QLabel("RES:"), 0, 2)
-        self.spin_res = int_spin(1, 999)
-        skills_grid.addWidget(self.spin_res, 0, 3)
-
-        skills_grid.addWidget(QLabel("INT:"), 0, 4)
-        self.spin_int = int_spin(1, 999)
-        skills_grid.addWidget(self.spin_int, 0, 5)
-
-        layout.addWidget(skills_box)
-
         layout.addStretch()
         scroll.setWidget(container)
 
@@ -329,8 +295,10 @@ class OverviewTab(QWidget):
 
     @classmethod
     def _format_weight_readout(cls, offset: float, species: int = 0) -> str:
+        # uhhhh
         kg = 50.0 + cls._SPECIES_WEIGHT_OFFSET.get(species, 0.0) + offset * 0.34
         lb = kg * 2.2046
+        # i guess
         return f"{kg:.1f} kg ({lb:.1f} lb)"
 
     def _update_weight_readout(self):
@@ -372,10 +340,16 @@ class OverviewTab(QWidget):
         self._dirty = False
 
     def _populate_fields(self, data: dict, body: dict):
-
         self.chk_cheated.setChecked(safe_bool(data.get("cheatedSave"), False))
         self.chk_merc.setChecked(safe_bool(data.get("isMercRun"), False))
-        self.spin_biome.setValue(safe_int(data.get("biome"), 1, 1, 999))
+        biome_val = safe_int(data.get("biome"), 0)
+        b_pos = self.combo_biome.findData(biome_val)
+        if b_pos >= 0:
+            self.combo_biome.setCurrentIndex(b_pos)
+        else:
+            # sure???
+            self.combo_biome.setPlaceholderText(f"Unlisted Layer ({biome_val})")
+            self.combo_biome.setCurrentIndex(-1)
         self.spin_loops.setValue(safe_int(data.get("endlessLoops"), 0, 0, 9999))
         self.spin_traveled.setValue(safe_int(data.get("totalTraveled"), 0, 0, 100000000))
         self.spin_runtime.setValue(safe_float(data.get("runTime"), 0.0, 0.0, 100000000.0))
@@ -488,7 +462,7 @@ class OverviewTab(QWidget):
         top_fields = [
             ("cheatedSave", self.chk_cheated, lambda w: w.isChecked()),
             ("isMercRun", self.chk_merc, lambda w: w.isChecked()),
-            ("biome", self.spin_biome, lambda w: w.value()),
+            ("biome", self.combo_biome, lambda w: w.currentData()),
             ("endlessLoops", self.spin_loops, lambda w: w.value()),
             ("totalTraveled", self.spin_traveled, lambda w: w.value()),
             ("runTime", self.spin_runtime, lambda w: w.value()),
@@ -501,7 +475,9 @@ class OverviewTab(QWidget):
         ]
         for k, w, getter in top_fields:
             if _changed(w):
-                data[k] = getter(w)
+                val = getter(w)
+                if val is not None:
+                    data[k] = val
 
         body = data.setdefault("body", {})
         body_fields = [
@@ -592,27 +568,3 @@ class OverviewTab(QWidget):
             skills["STR"] = self.spin_str.value()
             skills["RES"] = self.spin_res.value()
             skills["INT"] = self.spin_int.value()
-
-    def _on_full_heal(self):
-        if not self.data:
-            return
-        full_heal_everything(self.data)
-        self.load_data(self.data)
-
-    def _on_clear_toxins(self):
-        if not self.data:
-            return
-        clear_toxins_and_rads(self.data)
-        self.load_data(self.data)
-
-    def _on_reset_last_stand(self):
-        if not self.data:
-            return
-        reset_last_stand(self.data)
-        self.load_data(self.data)
-
-    def _on_uncheat(self):
-        if not self.data:
-            return
-        unmark_cheated(self.data)
-        self.chk_cheated.setChecked(False)

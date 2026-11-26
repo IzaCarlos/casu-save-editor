@@ -585,12 +585,38 @@ def test_chilled_disinfection_all_limb_fields_overview_and_epda(qapp):
     assert data["bodyComponents"][MINDWIPE_COMP_KEY]["active"] is False
     assert data["bodyComponents"][ANTIDEPRESSANTS_COMP_KEY]["amount"] == 75.0
 
-    ov._on_reset_last_stand()
+    from core.modifier import reset_last_stand, clear_toxins_and_rads
+    reset_last_stand(data)
     assert data["body"]["triedRollingLastStand"] is False
     assert data["body"]["lastStandTime"] == -1000.0
-    ov._on_clear_toxins()
+    clear_toxins_and_rads(data)
     assert data["bodyComponents"][ANTIDEPRESSANTS_COMP_KEY]["amount"] == 0.0
     assert data["bodyComponents"][SLEEPING_PILLS_COMP_KEY]["amount"] == 0.0
+
+    # Overview biome dropdown excludes The Lab (11); header drop banner shows normalized Layer + icon + Chipped
+    pill_data = {
+        "biome": 1,
+        "runSettings": [{"Item1": "unchipped", "Item2": "True"}],
+        "body": {},
+        "limbs": limbs,
+        "limbComponents": comps,
+    }
+    ov.load_data(pill_data)
+    assert not hasattr(ov, "status_pill")
+    assert ov.combo_biome.count() == 11
+    assert ov.combo_biome.itemText(0) == "| Gravel Lands (0)"
+    assert ov.combo_biome.findData(11) == -1
+    ov.combo_biome.setCurrentIndex(4)
+    ov.apply_data()
+    assert pill_data["biome"] == 4
+
+    from core import dump_sv_bytes
+    from gui.main_window import MainWindow
+    mw = MainWindow(upload_only=True)
+    mw.load_bytes(dump_sv_bytes(pill_data), "layer_test.sv", skip_confirm=True)
+    assert "Layer Overgrown Depths" in mw.lbl_file_meta.text()
+    assert mw.lbl_chipped_meta.text() == "| Chipped: False"
+    assert mw.lbl_layer_icon.isHidden() is False
 
     # ePDA read toggle
     item_data = {
