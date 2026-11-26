@@ -103,3 +103,27 @@ def test_config_save_discovery():
         assert "My Campaign" in saves[1]["label"]
         assert saves[2]["filename"] == "slot_2.sv"
 
+
+def test_portable_default_prefs():
+    from core.constants import DEFAULT_PREFS, PREF_CHOICES
+    from core.config import DEFAULT_PREFS as CONFIG_DEFAULT_PREFS
+
+    assert CONFIG_DEFAULT_PREFS == DEFAULT_PREFS
+    assert "save_dir" not in DEFAULT_PREFS
+    assert DEFAULT_PREFS["theme"] == "dark"
+    assert DEFAULT_PREFS["input_mode"] == "both"
+    assert DEFAULT_PREFS["show_all_limb_fields"] is True
+    for k, val in DEFAULT_PREFS.items():
+        assert val in PREF_CHOICES[k]
+
+
+def test_save_bytes_roundtrip(sample_save_data):
+    from core import load_sv_bytes, dump_sv_bytes
+
+    raw = dump_sv_bytes(sample_save_data)
+    loaded = load_sv_bytes(raw)
+    assert loaded["biome"] == 3
+    assert loaded["items"][0]["id"] == "splint"
+
+
+

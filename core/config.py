@@ -1,17 +1,10 @@
 # Save file discovery and user editor preferences
 import os
 import json
+from .constants import DEFAULT_PREFS, PREF_CHOICES
 from .save_io import get_default_save_path
 
 CONFIG_FILE = os.path.join(os.path.expanduser("~"), ".casu_save_editor.json")
-
-DEFAULT_PREFS = {
-    "theme": "dark",
-    "input_mode": "spinbox",  # "spinbox" | "slider" | "both"
-    "tab_animations": True,
-    "confirm_actions": True,
-    "show_all_limb_fields": False,
-}
 
 
 def load_config() -> dict:
@@ -37,9 +30,9 @@ def get_preferences() -> dict:
     prefs = dict(DEFAULT_PREFS)
     raw = cfg.get("prefs")
     if isinstance(raw, dict):
-        if raw.get("theme") in ("dark", "light"):
+        if raw.get("theme") in PREF_CHOICES["theme"]:
             prefs["theme"] = raw["theme"]
-        if raw.get("input_mode") in ("spinbox", "slider", "both"):
+        if raw.get("input_mode") in PREF_CHOICES["input_mode"]:
             prefs["input_mode"] = raw["input_mode"]
         if isinstance(raw.get("tab_animations"), bool):
             prefs["tab_animations"] = raw["tab_animations"]

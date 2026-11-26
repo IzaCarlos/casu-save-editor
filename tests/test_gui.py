@@ -607,3 +607,32 @@ def test_chilled_disinfection_all_limb_fields_overview_and_epda(qapp):
     assert item_data["itemComponents"][0][EPDA_COMP_KEY]["hasBeenRead"] is True
 
 
+def test_upload_only_b_version_hides_slot_io_and_roundtrips_bytes(qapp, sample_save_data):
+    from core import dump_sv_bytes, load_sv_bytes
+    from gui.main_window import MainWindow
+    from gui.settings_dialog import SettingsDialog
+
+    win = MainWindow(upload_only=True)
+    assert win.upload_only is True
+    assert hasattr(win, "btn_big_upload")
+    assert win.combo_save_slot.isHidden() is True
+    assert win.btn_save_dir.isHidden() is True
+    assert win.btn_save.isHidden() is True
+    assert win.btn_restore.isHidden() is True
+    assert win.btn_open.text() == "Upload .sv..."
+    assert win.btn_save_as.text() == "Export .sv..."
+
+    raw = dump_sv_bytes(sample_save_data)
+    win.load_bytes(raw, "remote_save.sv", skip_confirm=True)
+    assert win.current_path is None
+    assert win.data["biome"] == 3
+    assert "remote_save.sv" in win.lbl_drop.text()
+    exported = win.export_bytes()
+    assert exported is not None
+    assert load_sv_bytes(exported)["biome"] == 3
+
+    dlg = SettingsDialog(win, upload_only=True, persist=False, prefs=win._prefs)
+    assert not hasattr(dlg, "lbl_save_dir")
+
+
+

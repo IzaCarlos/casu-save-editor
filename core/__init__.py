@@ -3,6 +3,8 @@ from .constants import (
     LIMB_NAMES,
     INT32_MIN,
     INT32_MAX,
+    DEFAULT_PREFS,
+    PREF_CHOICES,
     SWATCH_COLORS,
     SWATCH_NAMES,
     safe_int,
@@ -12,7 +14,7 @@ from .constants import (
 )
 from .recipe_db import RECIPES
 from .liquid_colors import LIQUID_COLORS
-from .save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
+from .save_io import load_sv, save_sv, load_sv_bytes, dump_sv_bytes, get_default_save_path, restore_backup, has_backup
 from .config import list_saves, get_save_directory, set_save_directory
 from .item_db import ITEM_IDS
 from .item_meta import (

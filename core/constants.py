@@ -1,10 +1,28 @@
 import math
 
 # CAS:U Save editor constants
-VERSION = "1.28.1.0"
+VERSION = "1.29.1.0"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647
+
+# Allowed option values for user-selectable editor preferences (shared between desktop & web)
+PREF_CHOICES = {
+    "theme": ("dark", "light"),
+    "input_mode": ("spinbox", "slider", "both"),
+    "tab_animations": (True, False),
+    "confirm_actions": (True, False),
+    "show_all_limb_fields": (True, False),
+}
+
+# Portable UI defaults
+DEFAULT_PREFS = {
+    "theme": "dark",
+    "input_mode": "both",
+    "tab_animations": True,
+    "confirm_actions": True,
+    "show_all_limb_fields": True,
+}
 
 # Item.ColorSwatches from Item.cs (0 = default white)
 SWATCH_COLORS = [

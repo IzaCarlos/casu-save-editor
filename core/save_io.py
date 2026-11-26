@@ -13,16 +13,24 @@ def get_default_save_path() -> str:
     )
 
 
+def load_sv_bytes(raw_bytes: bytes) -> dict:
+    # errors="replace" keeps busted mod strings from blowing up the whole load
+    text = gzip.decompress(raw_bytes).decode("utf-8", errors="replace")
+    return json.loads(text)
+
+
+def dump_sv_bytes(data: dict) -> bytes:
+    # game expects compact ASCII JSON with no whitespace
+    json_text = json.dumps(data, separators=(",", ":"), ensure_ascii=True)
+    return gzip.compress(json_text.encode("ascii"))
+
+
 def load_sv(path: str) -> dict:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Save file not found: {path}")
 
     with open(path, "rb") as f:
-        raw_bytes = f.read()
-
-    # errors="replace" keeps busted mod strings from blowing up the whole load
-    text = gzip.decompress(raw_bytes).decode("utf-8", errors="replace")
-    return json.loads(text)
+        return load_sv_bytes(f.read())
 
 
 def save_sv(data: dict, path: str, backup: bool = True) -> str:
@@ -30,9 +38,7 @@ def save_sv(data: dict, path: str, backup: bool = True) -> str:
         # TODO: keep a couple timestamped backups instead of overwriting .bak every save
         shutil.copy2(path, path + ".bak")
 
-    # game expects compact ASCII JSON with no whitespace
-    json_text = json.dumps(data, separators=(",", ":"), ensure_ascii=True)
-    compressed = gzip.compress(json_text.encode("ascii"))
+    compressed = dump_sv_bytes(data)
 
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "wb") as f:

@@ -19,9 +19,9 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QTimer, QVariantAnimation, QEasingCurve, QElapsedTimer
 from PyQt6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter, QCursor
 
-from core.constants import VERSION, safe_int
+from core.constants import VERSION, DEFAULT_PREFS, safe_int
 from core.item_meta import get_orphaned_indices
-from core.save_io import load_sv, save_sv, get_default_save_path, restore_backup, has_backup
+from core.save_io import load_sv, save_sv, load_sv_bytes, dump_sv_bytes, get_default_save_path, restore_backup, has_backup
 from core.modifier import full_heal_everything
 from core.config import list_saves, get_save_directory, set_save_directory, get_preferences
 from gui.tab_overview import OverviewTab
@@ -83,16 +83,17 @@ class _TabVeilOverlay(QWidget):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, upload_only: bool = False):
         super().__init__()
+        self.upload_only = bool(upload_only)
         app = QApplication.instance()
         if app is not None and (app.style() is None or app.style().objectName().lower() != "fusion"):
             app.setStyle("Fusion")
         self.setWindowTitle(f"Casualties Unknown - Save Editor v{VERSION}")
         self.resize(1200, 800)
-        self._prefs = get_preferences()
+        self._prefs = dict(DEFAULT_PREFS) if self.upload_only else get_preferences()
         self._applied_theme: str | None = None
-        self._applied_input_mode: str = self._prefs.get("input_mode", "spinbox")
+        self._applied_input_mode: str = self._prefs.get("input_mode", DEFAULT_PREFS["input_mode"])
         self.setAcceptDrops(True)
 
         self.current_path = None
@@ -109,7 +110,8 @@ class MainWindow(QMainWindow):
         self._init_shortcuts()
         self.apply_preferences(self._prefs)
         self._update_drop_banner_placement()
-        self._refresh_save_slot_list()
+        if not self.upload_only:
+            self._refresh_save_slot_list()
 
     def _init_ui(self):
         central = QWidget()
@@ -121,7 +123,8 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout()
         header.setSpacing(8)
 
-        header.addWidget(QLabel("Save Slot:"))
+        self.lbl_save_slot = QLabel("Save Slot:")
+        header.addWidget(self.lbl_save_slot)
         self.combo_save_slot = NoWheelComboBox()
         self.combo_save_slot.setMinimumWidth(230)
         self.combo_save_slot.currentIndexChanged.connect(self._on_save_slot_selected)
@@ -132,8 +135,8 @@ class MainWindow(QMainWindow):
         self.btn_save_dir.clicked.connect(self._on_choose_save_dir)
         header.addWidget(self.btn_save_dir)
 
-        self.btn_open = QPushButton("Open File...")
-        self.btn_open.setToolTip("Open any .sv file from disk (Ctrl+O)")
+        self.btn_open = QPushButton("Upload .sv..." if self.upload_only else "Open File...")
+        self.btn_open.setToolTip("Select a .sv save file (Ctrl+O)")
         self.btn_open.clicked.connect(self._on_open_file)
         header.addWidget(self.btn_open)
 
@@ -161,7 +164,7 @@ class MainWindow(QMainWindow):
         self.btn_save.clicked.connect(self._on_save)
         header.addWidget(self.btn_save)
 
-        self.btn_save_as = QPushButton("Save As...")
+        self.btn_save_as = QPushButton("Export .sv..." if self.upload_only else "Save As...")
         self.btn_save_as.setEnabled(False)
         self.btn_save_as.setToolTip("Export to a new .sv file (Ctrl+Shift+S)")
         self.btn_save_as.clicked.connect(self._on_save_as)
@@ -178,6 +181,10 @@ class MainWindow(QMainWindow):
         self.btn_settings.clicked.connect(self._on_open_settings)
         header.addWidget(self.btn_settings)
 
+        if self.upload_only:
+            for w in (self.lbl_save_slot, self.combo_save_slot, self.btn_save_dir, self.btn_save, self.btn_restore):
+                w.setVisible(False)
+
         main_layout.addLayout(header)
 
         self.drop_frame = QFrame()
@@ -190,7 +197,9 @@ class MainWindow(QMainWindow):
         drop_layout.setContentsMargins(6, 2, 6, 2)
         drop_layout.setSpacing(8)
 
-        self.lbl_drop = QLabel("Drop any .sv file here, or select a save slot.")
+        self.lbl_drop = QLabel(
+            "Drop a .sv file here, or click Upload .sv..." if self.upload_only else "Drop any .sv file here, or select a save slot."
+        )
         self.lbl_drop.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.lbl_drop.setStyleSheet("color: #94a3b8; font-weight: 500;")
         drop_layout.addWidget(self.lbl_drop, 1)
@@ -233,7 +242,11 @@ class MainWindow(QMainWindow):
 
         self.status = QStatusBar()
         self.setStatusBar(self.status)
-        self.status.showMessage("No save loaded. Select a save slot or open a .sv file.")
+        self.status.showMessage(
+            "No save loaded. Upload or drop a .sv file."
+            if self.upload_only
+            else "No save loaded. Select a save slot or open a .sv file."
+        )
 
     def _build_empty_state(self) -> QWidget:
         wrapper = QFrame()
@@ -249,7 +262,9 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.lbl_empty_title)
 
         self.lbl_empty_sub = QLabel(
-            "Select a detected save slot from the top bar, browse for a .sv file, or drop a save file anywhere in this window."
+            "Upload or drop a .sv save file anywhere in this window to start editing."
+            if self.upload_only
+            else "Select a detected save slot from the top bar, browse for a .sv file, or drop a save file anywhere in this window."
         )
         self.lbl_empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_empty_sub.setWordWrap(True)
@@ -258,13 +273,25 @@ class MainWindow(QMainWindow):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        btn_browse = QPushButton("Open .sv File...")
-        btn_browse.clicked.connect(self._on_open_file)
-        btn_row.addWidget(btn_browse)
+        if self.upload_only:
+            self.btn_big_upload = QPushButton("Upload .sv Save File...")
+            self.btn_big_upload.setMinimumHeight(54)
+            self.btn_big_upload.setMinimumWidth(280)
+            self.btn_big_upload.setStyleSheet(
+                "QPushButton { background-color: #0d9488; border: 1px solid #14b8a6; color: #ffffff; "
+                "font-size: 15px; font-weight: 600; border-radius: 8px; padding: 10px 24px; }"
+                "QPushButton:hover { background-color: #14b8a6; }"
+            )
+            self.btn_big_upload.clicked.connect(self._on_open_file)
+            btn_row.addWidget(self.btn_big_upload)
+        else:
+            btn_browse = QPushButton("Open .sv File...")
+            btn_browse.clicked.connect(self._on_open_file)
+            btn_row.addWidget(btn_browse)
 
-        btn_folder = QPushButton("Change Saves Folder...")
-        btn_folder.clicked.connect(self._on_choose_save_dir)
-        btn_row.addWidget(btn_folder)
+            btn_folder = QPushButton("Change Saves Folder...")
+            btn_folder.clicked.connect(self._on_choose_save_dir)
+            btn_row.addWidget(btn_folder)
         btn_row.addStretch()
         outer.addLayout(btn_row)
 
@@ -325,7 +352,13 @@ class MainWindow(QMainWindow):
             self.tab_limbs.set_show_all_fields(bool(self._prefs.get("show_all_limb_fields", False)))
 
     def _on_open_settings(self):
-        dlg = SettingsDialog(self, on_applied=self.apply_preferences)
+        dlg = SettingsDialog(
+            self,
+            on_applied=self.apply_preferences,
+            upload_only=self.upload_only,
+            persist=not self.upload_only,
+            prefs=self._prefs,
+        )
         dlg.exec()
 
     def _refresh_save_slot_list(self):
@@ -504,41 +537,72 @@ class MainWindow(QMainWindow):
         else:
             event.ignore()
 
+    def _apply_loaded_data(self, data: dict, display_name: str, byte_size: int | None = None, file_path: str | None = None):
+        self.data = data
+        self.current_path = file_path
+        self._saved_snapshot = json.dumps(self.data, sort_keys=True)
+
+        self.tab_overview.load_data(self.data)
+        self.tab_items.load_data(self.data)
+        self.tab_limbs.load_data(self.data)
+        self.tab_run.load_data(self.data, force=True)
+        self.tab_raw_json.load_data(self.data)
+
+        self.content_stack.setCurrentIndex(1)
+        self._animate_fade(self.content_stack)
+
+        self.btn_save.setEnabled(bool(file_path) and not self.upload_only)
+        self.btn_save_as.setEnabled(True)
+        self.btn_quick_heal.setEnabled(True)
+        self.btn_restore.setEnabled(bool(file_path) and not self.upload_only and has_backup(file_path))
+
+        items_cnt = len(self.data.get("items") or [])
+        limbs_cnt = len(self.data.get("limbs") or [])
+        biome = safe_int(self.data.get("biome"), 1)
+
+        if byte_size is not None:
+            self.lbl_drop.setText(f"{display_name} ({byte_size / 1024.0:.1f} KB)")
+        else:
+            self.lbl_drop.setText(display_name)
+        self.lbl_file_meta.setText(f"{items_cnt} items | {limbs_cnt} limbs | Biome {biome}")
+        self.lbl_file_meta.setStyleSheet("color: #818cf8; font-weight: 600;")
+        self.status.showMessage(f"Loaded '{file_path or display_name}' successfully.")
+
+        if not self.upload_only:
+            self._refresh_save_slot_list()
+
     def load_file(self, path: str, skip_confirm: bool = False):
         if not skip_confirm and not self._confirm_discard_or_save("loading another save"):
             return
         try:
-            self.data = load_sv(path)
-            self.current_path = path
-            self._saved_snapshot = json.dumps(self.data, sort_keys=True)
-
-            self.tab_overview.load_data(self.data)
-            self.tab_items.load_data(self.data)
-            self.tab_limbs.load_data(self.data)
-            self.tab_run.load_data(self.data, force=True)
-            self.tab_raw_json.load_data(self.data)
-
-            self.content_stack.setCurrentIndex(1)
-            self._animate_fade(self.content_stack)
-
-            self.btn_save.setEnabled(True)
-            self.btn_save_as.setEnabled(True)
-            self.btn_quick_heal.setEnabled(True)
-            self.btn_restore.setEnabled(has_backup(path))
-
-            items_cnt = len(self.data.get("items") or [])
-            limbs_cnt = len(self.data.get("limbs") or [])
-            biome = safe_int(self.data.get("biome"), 1)
-
-            file_size_kb = os.path.getsize(path) / 1024.0
-            self.lbl_drop.setText(f"{os.path.basename(path)} ({file_size_kb:.1f} KB)")
-            self.lbl_file_meta.setText(f"{items_cnt} items | {limbs_cnt} limbs | Biome {biome}")
-            self.lbl_file_meta.setStyleSheet("color: #818cf8; font-weight: 600;")
-            self.status.showMessage(f"Loaded '{path}' successfully.")
-
-            self._refresh_save_slot_list()
+            data = load_sv(path)
+            size = os.path.getsize(path)
+            self._apply_loaded_data(
+                data,
+                os.path.basename(path),
+                byte_size=size,
+                file_path=None if self.upload_only else path,
+            )
         except Exception as e:
             QMessageBox.critical(self, "Failed to Load Save", f"Could not decompress or parse save file:\n\n{e}")
+
+    def load_bytes(self, raw_bytes: bytes, label: str = "uploaded.sv", skip_confirm: bool = False):
+        if not skip_confirm and not self._confirm_discard_or_save("loading another save"):
+            return
+        try:
+            data = load_sv_bytes(raw_bytes)
+            self._apply_loaded_data(data, label, byte_size=len(raw_bytes), file_path=None)
+        except Exception as e:
+            QMessageBox.critical(self, "Failed to Load Save", f"Could not decompress or parse save file:\n\n{e}")
+
+    def export_bytes(self) -> bytes | None:
+        if not self.data:
+            return None
+        if not self._sync_current_tab_data():
+            return None
+        if not self._check_save_orphan_blocker():
+            return None
+        return dump_sv_bytes(self.data)
 
     def _sync_current_tab_data(self):
         if not self.data:
@@ -660,7 +724,10 @@ class MainWindow(QMainWindow):
         return False
 
     def _on_save(self):
-        if not self.current_path or not self.data:
+        if self.upload_only or not self.current_path:
+            self._on_save_as()
+            return
+        if not self.data:
             return
 
         if not self._sync_current_tab_data():

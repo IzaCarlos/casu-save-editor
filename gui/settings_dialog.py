@@ -10,17 +10,25 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QFileDialog,
 )
+from core.constants import DEFAULT_PREFS
 from core.config import get_save_directory, set_save_directory, get_preferences, save_preferences
 from gui.widgets import NoWheelComboBox
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, parent=None, on_applied=None):
+    def __init__(self, parent=None, on_applied=None, upload_only: bool = False, persist: bool = True, prefs: dict | None = None):
         super().__init__(parent)
         self._on_applied = on_applied
+        self._upload_only = bool(upload_only)
+        self._persist = bool(persist)
         self.setWindowTitle("Editor Preferences")
         self.setMinimumWidth(460)
-        self._prefs = get_preferences()
+        if prefs is not None:
+            self._prefs = dict(prefs)
+        elif self._upload_only:
+            self._prefs = dict(DEFAULT_PREFS)
+        else:
+            self._prefs = get_preferences()
         self._init_ui()
         self._load_values()
 
@@ -61,16 +69,17 @@ class SettingsDialog(QDialog):
 
         layout.addWidget(ui_box)
 
-        paths_box = QGroupBox("Save Directory")
-        p_layout = QHBoxLayout(paths_box)
-        p_layout.setSpacing(8)
-        self.lbl_save_dir = QLabel(get_save_directory())
-        self.lbl_save_dir.setWordWrap(True)
-        p_layout.addWidget(self.lbl_save_dir, 1)
-        self.btn_browse_dir = QPushButton("Browse...")
-        self.btn_browse_dir.clicked.connect(self._on_browse_dir)
-        p_layout.addWidget(self.btn_browse_dir)
-        layout.addWidget(paths_box)
+        if not self._upload_only:
+            paths_box = QGroupBox("Save Directory")
+            p_layout = QHBoxLayout(paths_box)
+            p_layout.setSpacing(8)
+            self.lbl_save_dir = QLabel(get_save_directory())
+            self.lbl_save_dir.setWordWrap(True)
+            p_layout.addWidget(self.lbl_save_dir, 1)
+            self.btn_browse_dir = QPushButton("Browse...")
+            self.btn_browse_dir.clicked.connect(self._on_browse_dir)
+            p_layout.addWidget(self.btn_browse_dir)
+            layout.addWidget(paths_box)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
@@ -89,13 +98,15 @@ class SettingsDialog(QDialog):
         layout.addLayout(btn_row)
 
     def _load_values(self):
-        t_idx = max(0, self.combo_theme.findData(self._prefs.get("theme", "dark")))
+        t_idx = max(0, self.combo_theme.findData(self._prefs.get("theme", DEFAULT_PREFS["theme"])))
         self.combo_theme.setCurrentIndex(t_idx)
-        m_idx = max(0, self.combo_input_mode.findData(self._prefs.get("input_mode", "spinbox")))
+        m_idx = max(0, self.combo_input_mode.findData(self._prefs.get("input_mode", DEFAULT_PREFS["input_mode"])))
         self.combo_input_mode.setCurrentIndex(m_idx)
-        self.chk_tab_anims.setChecked(bool(self._prefs.get("tab_animations", True)))
-        self.chk_confirm_actions.setChecked(bool(self._prefs.get("confirm_actions", True)))
-        self.chk_show_all_limb_fields.setChecked(bool(self._prefs.get("show_all_limb_fields", False)))
+        self.chk_tab_anims.setChecked(bool(self._prefs.get("tab_animations", DEFAULT_PREFS["tab_animations"])))
+        self.chk_confirm_actions.setChecked(bool(self._prefs.get("confirm_actions", DEFAULT_PREFS["confirm_actions"])))
+        self.chk_show_all_limb_fields.setChecked(
+            bool(self._prefs.get("show_all_limb_fields", DEFAULT_PREFS["show_all_limb_fields"]))
+        )
 
     def _on_browse_dir(self):
         chosen = QFileDialog.getExistingDirectory(self, "Choose Save Folder", self.lbl_save_dir.text())
@@ -108,8 +119,8 @@ class SettingsDialog(QDialog):
 
     def collect_preferences(self) -> dict:
         return {
-            "theme": self.combo_theme.currentData() or "dark",
-            "input_mode": self.combo_input_mode.currentData() or "spinbox",
+            "theme": self.combo_theme.currentData() or DEFAULT_PREFS["theme"],
+            "input_mode": self.combo_input_mode.currentData() or DEFAULT_PREFS["input_mode"],
             "tab_animations": self.chk_tab_anims.isChecked(),
             "confirm_actions": self.chk_confirm_actions.isChecked(),
             "show_all_limb_fields": self.chk_show_all_limb_fields.isChecked(),
@@ -119,7 +130,7 @@ class SettingsDialog(QDialog):
         new_prefs = self.collect_preferences()
         if new_prefs == self._prefs:
             return
-        self._prefs = save_preferences(new_prefs)
+        self._prefs = save_preferences(new_prefs) if self._persist else dict(new_prefs)
         if self._on_applied:
             self._on_applied(self._prefs)
 
