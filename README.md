@@ -30,7 +30,7 @@ python main.py --upload-only
 ```
 Alternatively:
 ```bash
-python main_upload.pys
+python main_upload.py
 ```
 
 ## Usage
