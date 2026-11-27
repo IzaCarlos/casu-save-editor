@@ -32,7 +32,7 @@ from gui.tab_run import RunTab
 from gui.tab_raw_json import RawJsonTab
 from gui.themes import get_theme_style, get_theme_colors
 from gui.settings_dialog import SettingsDialog
-from gui.widgets import NoWheelComboBox, apply_input_mode_to_widget, confirm_dialog, get_layer_icon
+from gui.widgets import NoWheelComboBox, apply_input_mode_to_widget, confirm_dialog, get_layer_icon, get_app_icon
 
 
 class _TabVeilOverlay(QWidget):
@@ -89,6 +89,11 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None and (app.style() is None or app.style().objectName().lower() != "fusion"):
             app.setStyle("Fusion")
+        app_icon = get_app_icon()
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
+            if app is not None and app.windowIcon().isNull():
+                app.setWindowIcon(app_icon)
         self.setWindowTitle(f"Casualties Unknown - Save Editor v{VERSION}")
         self.resize(1200, 800)
         self._prefs = dict(DEFAULT_PREFS) if self.upload_only else get_preferences()
@@ -432,7 +437,8 @@ class MainWindow(QMainWindow):
 
     def _on_choose_save_dir(self):
         curr_dir = get_save_directory()
-        chosen = QFileDialog.getExistingDirectory(self, "Choose Casualties Unknown Save Folder", curr_dir)
+        start_dir = curr_dir if os.path.isdir(curr_dir) else os.path.expanduser("~")
+        chosen = QFileDialog.getExistingDirectory(self, "Choose Casualties Unknown Save Folder", start_dir)
         if chosen and os.path.isdir(chosen):
             set_save_directory(chosen)
             self._refresh_save_slot_list()
@@ -714,7 +720,7 @@ class MainWindow(QMainWindow):
 
     def _on_open_file(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Open Casualties Unknown Save File", "", "Save Files (*.sv);;All Files (*.*)"
+            self, "Open Casualties Unknown Save File", "", "Save Files (*.sv);;All Files (*)"
         )
         if path:
             self.load_file(path)
@@ -785,7 +791,7 @@ class MainWindow(QMainWindow):
             return
 
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save .sv As", self.current_path or "save.sv", "Save Files (*.sv);;All Files (*.*)"
+            self, "Save .sv As", self.current_path or "save.sv", "Save Files (*.sv);;All Files (*)"
         )
         if path:
             try:

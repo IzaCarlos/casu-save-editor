@@ -109,7 +109,9 @@ class SettingsDialog(QDialog):
         )
 
     def _on_browse_dir(self):
-        chosen = QFileDialog.getExistingDirectory(self, "Choose Save Folder", self.lbl_save_dir.text())
+        curr = self.lbl_save_dir.text()
+        start_dir = curr if os.path.isdir(curr) else os.path.expanduser("~")
+        chosen = QFileDialog.getExistingDirectory(self, "Choose Save Folder", start_dir)
         if chosen and os.path.isdir(chosen):
             set_save_directory(chosen)
             self.lbl_save_dir.setText(chosen)

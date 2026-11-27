@@ -40,6 +40,8 @@ _PAPERDOLL_DIR = os.path.join(_ROOT_DIR, "assets", "paperdoll")
 _WOUNDS_DIR = os.path.join(_ROOT_DIR, "assets", "wounds")
 _LAYERS_DIR = os.path.join(_ROOT_DIR, "assets", "layers")
 _DROPLET_PATH = os.path.join(_ROOT_DIR, "assets", "droplet.png")
+_APP_ICON_ICO = os.path.join(_ROOT_DIR, "assets", "app_icon.ico")
+_APP_ICON_PNG = os.path.join(_ROOT_DIR, "assets", "app_icon.png")
 
 _ICON_CACHE: dict[str, QIcon] = {}
 _LAYER_ICON_CACHE: dict[str, QIcon] = {}
@@ -485,6 +487,16 @@ def get_layer_icon(filename: str) -> QIcon:
     icon = QIcon(path) if os.path.isfile(path) else QIcon()
     _LAYER_ICON_CACHE[filename] = icon
     return icon
+
+
+def get_app_icon() -> QIcon:
+    paths = (_APP_ICON_ICO, _APP_ICON_PNG) if os.name == "nt" else (_APP_ICON_PNG, _APP_ICON_ICO)
+    for path in paths:
+        if os.path.isfile(path):
+            icon = QIcon(path)
+            if not icon.isNull():
+                return icon
+    return QIcon()
 
 
 def setup_searchable_combo(combo: QComboBox, entries: list[str], icon_fn=None) -> None:

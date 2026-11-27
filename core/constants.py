@@ -1,7 +1,7 @@
 import math
 
 # CAS:U Save editor constants
-VERSION = "1.30.1.1"
+VERSION = "4.1.0.0"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647

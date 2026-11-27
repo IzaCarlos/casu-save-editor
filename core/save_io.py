@@ -1,15 +1,131 @@
 # .sv files are gzipped compact ASCII JSON dumped by Unity's Newtonsoft JsonSerializer
 
+import glob
 import gzip
 import json
 import os
+import re
 import shutil
+
+_CASU_SAVE_SUBPATH = ("AppData", "LocalLow", "Orsoniks", "CasualtiesUnknown")
+
+
+def _steam_library_roots(home: str) -> list[str]:
+    candidates = [
+        os.path.join(home, ".local", "share", "Steam"),
+        os.path.join(home, ".steam", "steam"),
+        os.path.join(home, ".steam", "debian-installation"),
+        os.path.join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+        os.path.join(home, "snap", "steam", "common", ".local", "share", "Steam"),
+    ]
+    roots: list[str] = []
+    seen: set[str] = set()
+
+    def _add_root(p: str) -> None:
+        if not p or not os.path.isdir(p):
+            return
+        real = os.path.realpath(p)
+        if real not in seen:
+            seen.add(real)
+            roots.append(p)
+
+    for base in candidates:
+        _add_root(base)
+        for vdf_rel in (("steamapps", "libraryfolders.vdf"), ("config", "libraryfolders.vdf")):
+            vdf_path = os.path.join(base, *vdf_rel)
+            if not os.path.isfile(vdf_path):
+                continue
+            try:
+                with open(vdf_path, "r", encoding="utf-8", errors="replace") as f:
+                    for extra in re.findall(r'"path"\s+"([^"]+)"', f.read()):
+                        _add_root(extra.replace("\\\\", "/"))
+            except OSError:
+                pass
+    return roots
+
+
+# TODO: untested on an actual Linux/Proton/Wine setup, might miss custom launchers/prefixes
+def _discover_unix_save_dirs() -> list[str]:
+    home = os.path.expanduser("~")
+    drive_cs: list[str] = []
+
+    wineprefix = os.environ.get("WINEPREFIX")
+    if wineprefix:
+        drive_cs.append(os.path.join(wineprefix, "drive_c"))
+    drive_cs.append(os.path.join(home, ".wine", "drive_c"))
+
+    for pattern in (
+        os.path.join(home, ".local", "share", "wineprefixes", "*", "drive_c"),
+        os.path.join(home, ".var", "app", "com.usebottles.bottles", "data", "bottles", "bottles", "*", "drive_c"),
+        os.path.join(home, ".local", "share", "bottles", "bottles", "*", "drive_c"),
+    ):
+        drive_cs.extend(sorted(glob.glob(pattern)))
+
+    for steam_root in _steam_library_roots(home):
+        drive_cs.extend(sorted(glob.glob(os.path.join(steam_root, "steamapps", "compatdata", "*", "pfx", "drive_c"))))
+
+    save_dirs: list[str] = []
+    seen: set[str] = set()
+    for drive_c in drive_cs:
+        users_dir = os.path.join(drive_c, "users")
+        if not os.path.isdir(users_dir):
+            continue
+        try:
+            user_entries = sorted(os.listdir(users_dir))
+        except OSError:
+            continue
+        for uname in user_entries:
+            if uname.lower() == "public":
+                continue
+            candidate = os.path.join(users_dir, uname, *_CASU_SAVE_SUBPATH)
+            if os.path.isdir(candidate):
+                real = os.path.realpath(candidate)
+                if real not in seen:
+                    seen.add(real)
+                    save_dirs.append(candidate)
+    return save_dirs
 
 
 def get_default_save_path() -> str:
     userprofile = os.environ.get("USERPROFILE", "")
+    if os.name == "nt" or userprofile:
+        base = userprofile or os.path.expanduser("~")
+        return os.path.join(base, *_CASU_SAVE_SUBPATH, "save.sv")
+
+    # best-effort Proton/Wine lookup for Linux users (untested live; Browse/Settings overrides it)
+    save_dirs = _discover_unix_save_dirs()
+    with_active = [os.path.join(d, "save.sv") for d in save_dirs if os.path.isfile(os.path.join(d, "save.sv"))]
+    if with_active:
+        return max(with_active, key=lambda p: os.path.getmtime(p))
+
+    with_any_sv = [d for d in save_dirs if any(f.lower().endswith(".sv") for f in os.listdir(d))]
+    if with_any_sv:
+        best_dir = max(with_any_sv, key=lambda d: os.path.getmtime(d))
+        return os.path.join(best_dir, "save.sv")
+
+    if save_dirs:
+        return os.path.join(save_dirs[0], "save.sv")
+
+    wineprefix = os.environ.get("WINEPREFIX")
+    if wineprefix or os.path.isdir(os.path.join(os.path.expanduser("~"), ".wine")):
+        prefix = wineprefix or os.path.join(os.path.expanduser("~"), ".wine")
+        user = os.environ.get("USER") or os.environ.get("LOGNAME") or "steamuser"
+        return os.path.join(prefix, "drive_c", "users", user, *_CASU_SAVE_SUBPATH, "save.sv")
+
     return os.path.join(
-        userprofile, "AppData", "LocalLow", "Orsoniks", "CasualtiesUnknown", "save.sv"
+        os.path.expanduser("~"),
+        ".local",
+        "share",
+        "Steam",
+        "steamapps",
+        "compatdata",
+        "0",
+        "pfx",
+        "drive_c",
+        "users",
+        "steamuser",
+        *_CASU_SAVE_SUBPATH,
+        "save.sv",
     )
 
 
