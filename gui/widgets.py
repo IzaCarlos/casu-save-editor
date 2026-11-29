@@ -28,20 +28,20 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QObject, QPoint, QRect, QEvent, QTimer, QElapsedTimer
 from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QPen, QImage, QCursor, QValidator
 
-from core.constants import INT32_MAX
+from core.constants import INT32_MAX, get_base_dir, resource_path
 from core.config import get_preferences
 from core.liquid_colors import LIQUID_COLORS
 from core.item_meta import PLUSHIE_SPRITES, is_plushie_item, get_plushie_state
 
-_ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_ITEMS_DIR = os.path.join(_ROOT_DIR, "assets", "items")
-_PLUSHIES_DIR = os.path.join(_ROOT_DIR, "assets", "plushies")
-_PAPERDOLL_DIR = os.path.join(_ROOT_DIR, "assets", "paperdoll")
-_WOUNDS_DIR = os.path.join(_ROOT_DIR, "assets", "wounds")
-_LAYERS_DIR = os.path.join(_ROOT_DIR, "assets", "layers")
-_DROPLET_PATH = os.path.join(_ROOT_DIR, "assets", "droplet.png")
-_APP_ICON_ICO = os.path.join(_ROOT_DIR, "assets", "app_icon.ico")
-_APP_ICON_PNG = os.path.join(_ROOT_DIR, "assets", "app_icon.png")
+_ROOT_DIR = get_base_dir()
+_ITEMS_DIR = resource_path("assets", "items")
+_PLUSHIES_DIR = resource_path("assets", "plushies")
+_PAPERDOLL_DIR = resource_path("assets", "paperdoll")
+_WOUNDS_DIR = resource_path("assets", "wounds")
+_LAYERS_DIR = resource_path("assets", "layers")
+_DROPLET_PATH = resource_path("assets", "droplet.png")
+_APP_ICON_ICO = resource_path("assets", "app_icon.ico")
+_APP_ICON_PNG = resource_path("assets", "app_icon.png")
 
 _ICON_CACHE: dict[str, QIcon] = {}
 _LAYER_ICON_CACHE: dict[str, QIcon] = {}

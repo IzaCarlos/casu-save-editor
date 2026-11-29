@@ -1,10 +1,30 @@
 import math
+import os
+import sys
 
 # CAS:U Save editor constants
-VERSION = "4.1.0.0"
+VERSION = "4.1.1.0"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647
+
+
+def get_base_dir() -> str:
+    # PyInstaller extracts data to sys._MEIPASS
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return meipass
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if os.path.isdir(os.path.join(root, "assets")):
+        return root
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    if os.path.isdir(os.path.join(exe_dir, "assets")):
+        return exe_dir
+    return root
+
+
+def resource_path(*parts: str) -> str:
+    return os.path.join(get_base_dir(), *parts)
 
 # 11 playable layers (0..10); 11 (The Lab) excluded from layer selector
 BIOME_LAYERS = (

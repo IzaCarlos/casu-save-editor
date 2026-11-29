@@ -1,10 +1,10 @@
 import os
 import json
-from core.constants import safe_int, safe_float, safe_bool
+from core.constants import resource_path, safe_int, safe_float, safe_bool
 
 # TODO: parse modded Assembly-CSharp / BepInEx item catalogs at runtime instead of guessing from .sv
 # for now it's fine but some items might be wildly innacurate
-METADATA_PATH = os.path.join(os.path.dirname(__file__), "item_metadata.json")
+METADATA_PATH = resource_path("core", "item_metadata.json")
 with open(METADATA_PATH, "r", encoding="utf-8") as f:
     ITEM_METADATA = json.load(f)
 

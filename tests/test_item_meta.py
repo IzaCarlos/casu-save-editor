@@ -1,4 +1,4 @@
-from core.constants import INT32_MAX, INT32_MIN, safe_int, safe_float, safe_bool, parse_dynamic_value
+from core.constants import INT32_MAX, INT32_MIN, resource_path, safe_int, safe_float, safe_bool, parse_dynamic_value
 from core.item_meta import (
     WATER_COMP_KEY,
     BATTERY_COMP_KEY,
@@ -174,3 +174,6 @@ def test_normalize_encumbrance_and_type_helpers():
     assert safe_float(float("inf"), 2.0) == 2.0
     assert safe_bool("yes") is True
     assert parse_dynamic_value("12", 5.0) == 12.0 and isinstance(parse_dynamic_value("12", 5.0), float)
+
+    assert resource_path("core", "item_metadata.json").endswith("item_metadata.json")
+    assert resource_path("assets", "app_icon.ico").endswith("app_icon.ico")

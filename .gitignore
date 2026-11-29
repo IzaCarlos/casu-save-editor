@@ -26,9 +26,12 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# PyInstaller
+# PyInstaller / Nuitka
 *.manifest
 *.spec
+*.build/
+*.dist/
+*.onefile-build/
 
 # Unit test / coverage / type-check caches
 htmlcov/
@@ -68,3 +71,6 @@ Thumbs.db
 # CAS:U save files & backups
 *.sv
 *.bak
+
+# Local portable build script
+build.py

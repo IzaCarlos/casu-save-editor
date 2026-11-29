@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget,
     QSizePolicy,
 )
-from PyQt6.QtCore import Qt, QTimer, QVariantAnimation, QEasingCurve, QElapsedTimer
+from PyQt6.QtCore import Qt, QEvent, QTimer, QVariantAnimation, QEasingCurve, QElapsedTimer
 from PyQt6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeySequence, QShortcut, QColor, QPainter, QCursor
 
 from core.constants import VERSION, DEFAULT_PREFS, get_biome_layer_info, safe_int, safe_bool
@@ -131,7 +131,7 @@ class MainWindow(QMainWindow):
         self.lbl_save_slot = QLabel("Save Slot:")
         header.addWidget(self.lbl_save_slot)
         self.combo_save_slot = NoWheelComboBox()
-        self.combo_save_slot.setMinimumWidth(230)
+        self.combo_save_slot.setMinimumWidth(180)
         self.combo_save_slot.currentIndexChanged.connect(self._on_save_slot_selected)
         header.addWidget(self.combo_save_slot)
 
@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
 
         self.drop_frame = QFrame()
         self.drop_frame.setObjectName("dropBanner")
+        self.drop_frame.setMinimumWidth(0)
         self.drop_frame.setMinimumHeight(30)
         self.drop_frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.drop_frame.setToolTip("Drag and drop any .sv save file anywhere in this window.")
@@ -496,6 +497,11 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._update_drop_banner_placement()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            QTimer.singleShot(0, self._update_drop_banner_placement)
+
     def _update_drop_banner_placement(self):
         want_inline = self.width() >= 1360
         if want_inline == self._drop_inline:
@@ -505,11 +511,14 @@ class MainWindow(QMainWindow):
             self._drop_row_host.layout().removeWidget(self.drop_frame)
             self._drop_row_host.setVisible(False)
             self._header_spacer.setVisible(False)
+            # Ignored horizontally while inline so banner text can't lock header minimum width >= 1360
+            self.drop_frame.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             insert_idx = max(0, self._header_layout.indexOf(self.btn_quick_heal))
             self._header_layout.insertWidget(insert_idx, self.drop_frame, 1)
             self.drop_frame.setMaximumWidth(16777215)
         else:
             self._header_layout.removeWidget(self.drop_frame)
+            self.drop_frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             self._drop_row_host.layout().addWidget(self.drop_frame)
             self._header_spacer.setVisible(True)
             self._drop_row_host.setVisible(True)
