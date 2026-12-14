@@ -93,3 +93,31 @@ def test_config_save_discovery():
         saves = list_saves(tmpdir)
         assert [s["filename"] for s in saves] == ["save.sv", "slot_1.sv"]
         assert "My Campaign" in saves[1]["label"]
+
+
+def test_uuid_save_discovery_and_default_path(sample_save_data, monkeypatch):
+    from core import save_io
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        save_dir = os.path.join(tmpdir, "AppData", "LocalLow", "Orsoniks", "CasualtiesUnknown")
+        os.makedirs(save_dir, exist_ok=True)
+        monkeypatch.setenv("USERPROFILE", tmpdir)
+
+        old_sv = os.path.join(save_dir, "11111111-1111-1111-1111-111111111111.sv")
+        new_sv = os.path.join(save_dir, "22222222-2222-2222-2222-222222222222.sv")
+        d1 = dict(sample_save_data, character=0, cId=101, runTime=65.0, cheatedSave=False)
+        d2 = dict(sample_save_data, character=2, cId=404, runTime=3661.0, cheatedSave=True)
+        save_sv(d1, old_sv, backup=False)
+        save_sv(d2, new_sv, backup=False)
+        os.utime(old_sv, (1000, 1000))
+        os.utime(new_sv, (2000, 2000))
+
+        assert os.path.realpath(save_io.get_default_save_path()) == os.path.realpath(new_sv)
+
+        saves = list_saves(save_dir)
+        assert [s["filename"] for s in saves] == [
+            "22222222-2222-2222-2222-222222222222.sv",
+            "11111111-1111-1111-1111-111111111111.sv",
+        ]
+        assert "Dune #404 - Wasteland (01:01:01) [Cheated]" == saves[0]["label"]
+        assert "Expie #101 - Wasteland (00:01:05)" == saves[1]["label"]

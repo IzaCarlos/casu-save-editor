@@ -1,8 +1,8 @@
 # Save file discovery and user editor preferences
 import os
 import json
-from .constants import DEFAULT_PREFS, PREF_CHOICES
-from .save_io import get_default_save_path
+from .constants import DEFAULT_PREFS, PREF_CHOICES, get_biome_layer_info, safe_int, safe_float
+from .save_io import get_default_save_path, load_sv
 
 CONFIG_FILE = os.path.join(os.path.expanduser("~"), ".casu_save_editor.json")
 
@@ -69,6 +69,31 @@ def set_save_directory(path: str) -> None:
     save_config(cfg)
 
 
+_CHAR_SHORT_NAMES = {0: "Expie", 1: "Milky", 2: "Dune"}
+
+
+def _peek_save_label(path: str, fname: str) -> str:
+    try:
+        if os.path.getsize(path) == 0:
+            return fname
+        data = load_sv(path)
+        if not isinstance(data, dict):
+            return fname
+        ch = safe_int(data.get("character"), -1)
+        ch_name = _CHAR_SHORT_NAMES.get(ch, f"Char {ch}" if ch >= 0 else "Run")
+        cid = data.get("cId")
+        who = f"{ch_name} #{cid}" if cid is not None else ch_name
+        layer_name, _ = get_biome_layer_info(safe_int(data.get("biome"), 0))
+        sec = max(0, int(safe_float(data.get("runTime"), 0.0, 0.0)))
+        h, rem = divmod(sec, 3600)
+        m, s = divmod(rem, 60)
+        t_str = f"{h:02d}:{m:02d}:{s:02d}"
+        cheat_tag = " [Cheated]" if data.get("cheatedSave") else ""
+        return f"{who} - {layer_name} ({t_str}){cheat_tag}"
+    except Exception:
+        return fname
+
+
 def list_saves(save_dir: str | None = None) -> list[dict]:
     if not save_dir or not os.path.isdir(save_dir):
         save_dir = get_save_directory()
@@ -104,25 +129,26 @@ def list_saves(save_dir: str | None = None) -> list[dict]:
             custom_name = qol_names.get(num) or qol_names.get(int(num) if num.isdigit() else "")
             lbl = f"{fname} (Slot {num}: {custom_name})" if custom_name else f"{fname} (Slot {num})"
         else:
-            lbl = fname
+            lbl = _peek_save_label(full_path, fname)
 
         saves.append({
             "path": full_path,
             "filename": fname,
             "label": lbl,
+            "mtime": os.path.getmtime(full_path),
         })
 
     def sort_order(s):
         name = s["filename"].lower()
         if name == "save.sv":
-            return (0, name)
+            return (0, 0.0, name)
         if name.startswith("slot_"):
-            return (1, name)
+            return (1, 0.0, name)
         if name.startswith("save_"):
-            return (2, name)
+            return (2, 0.0, name)
         if name == "autosave.sv":
-            return (3, name)
-        return (4, name)
+            return (3, 0.0, name)
+        return (4, -s["mtime"], name)
 
     saves.sort(key=sort_order)
     return saves

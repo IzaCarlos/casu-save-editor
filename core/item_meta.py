@@ -121,7 +121,7 @@ STANDARD_MANAGED_COMPONENTS = {
 # Ordered to match plushie.prefab PlushScript.possibleSprites
 PLUSHIE_SPRITES = [
     "weh", "friend", "orange", "shark", "bunny", "experimentplush",
-    "taco", "akitu", "robot", "moffee", "alien", "penter",
+    "taco", "akitu", "robot", "moffee", "penter",
     "bot", "gort", "jimmy", "wick", "brownbunny", "ams",
     "redfox", "das", "weeb", "human", "pluh",
 ]

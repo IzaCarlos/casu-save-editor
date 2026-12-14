@@ -1,5 +1,6 @@
 from core.constants import INT32_MAX, INT32_MIN, resource_path, safe_int, safe_float, safe_bool, parse_dynamic_value
 from core.item_meta import (
+    PLUSHIE_SPRITES,
     WATER_COMP_KEY,
     BATTERY_COMP_KEY,
     SPLINT_COMP_KEY,
@@ -177,3 +178,4 @@ def test_normalize_encumbrance_and_type_helpers():
 
     assert resource_path("core", "item_metadata.json").endswith("item_metadata.json")
     assert resource_path("assets", "app_icon.ico").endswith("app_icon.ico")
+    assert "alien" not in PLUSHIE_SPRITES and PLUSHIE_SPRITES[10] == "penter" and len(PLUSHIE_SPRITES) == 22

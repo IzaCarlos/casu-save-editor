@@ -86,22 +86,34 @@ def _discover_unix_save_dirs() -> list[str]:
     return save_dirs
 
 
+def _pick_newest_save(save_dir: str) -> str:
+    if os.path.isdir(save_dir):
+        sv_files = [
+            os.path.join(save_dir, f)
+            for f in os.listdir(save_dir)
+            if f.lower().endswith(".sv") and os.path.isfile(os.path.join(save_dir, f))
+        ]
+        if sv_files:
+            return max(sv_files, key=os.path.getmtime)
+    return os.path.join(save_dir, "save.sv")
+
+
 def get_default_save_path() -> str:
     userprofile = os.environ.get("USERPROFILE", "")
     if os.name == "nt" or userprofile:
         base = userprofile or os.path.expanduser("~")
-        return os.path.join(base, *_CASU_SAVE_SUBPATH, "save.sv")
+        return _pick_newest_save(os.path.join(base, *_CASU_SAVE_SUBPATH))
 
     # best-effort Proton/Wine lookup for Linux users (untested live; Browse/Settings overrides it)
     save_dirs = _discover_unix_save_dirs()
-    with_active = [os.path.join(d, "save.sv") for d in save_dirs if os.path.isfile(os.path.join(d, "save.sv"))]
-    if with_active:
-        return max(with_active, key=lambda p: os.path.getmtime(p))
-
-    with_any_sv = [d for d in save_dirs if any(f.lower().endswith(".sv") for f in os.listdir(d))]
-    if with_any_sv:
-        best_dir = max(with_any_sv, key=lambda d: os.path.getmtime(d))
-        return os.path.join(best_dir, "save.sv")
+    all_sv = [
+        os.path.join(d, f)
+        for d in save_dirs
+        for f in os.listdir(d)
+        if f.lower().endswith(".sv") and os.path.isfile(os.path.join(d, f))
+    ]
+    if all_sv:
+        return max(all_sv, key=os.path.getmtime)
 
     if save_dirs:
         return os.path.join(save_dirs[0], "save.sv")
