@@ -433,8 +433,8 @@ class OverviewTab(QWidget):
         sleep_pills = body_comps.get(SLEEPING_PILLS_COMP_KEY) or {}
         self.spin_sleep_pills.setValue(safe_float(sleep_pills.get("amount"), 0.0, 0.0, 200.0))
 
-        mindwipe = body_comps.get(MINDWIPE_COMP_KEY) or {}
-        self.chk_mindwipe.setChecked(safe_bool(mindwipe.get("active"), False))
+        has_mindwipe = any("MindwipeScript" in str(k) for k in body_comps)
+        self.chk_mindwipe.setChecked(has_mindwipe)
 
         skills = body.get("skills") or {}
         self.spin_str.setValue(safe_int(skills.get("STR"), 10, 1, 999))
@@ -560,8 +560,12 @@ class OverviewTab(QWidget):
 
         if _changed(self.chk_mindwipe):
             body_comps = data.setdefault("bodyComponents", {})
-            mw = body_comps.setdefault(MINDWIPE_COMP_KEY, {})
-            mw["active"] = self.chk_mindwipe.isChecked()
+            if self.chk_mindwipe.isChecked():
+                mw = body_comps.setdefault(MINDWIPE_COMP_KEY, {})
+                mw["active"] = True
+            else:
+                for k in [k for k in body_comps if "MindwipeScript" in str(k)]:
+                    body_comps.pop(k, None)
 
         if _changed(self.spin_str) or _changed(self.spin_res) or _changed(self.spin_int):
             skills = body.setdefault("skills", {})

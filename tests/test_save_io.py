@@ -52,10 +52,14 @@ def test_backup_and_restore(sample_save_data):
 
 
 def test_heal_and_uncheat(sample_save_data):
+    from core.item_meta import MINDWIPE_COMP_KEY
+
+    sample_save_data["bodyComponents"] = {MINDWIPE_COMP_KEY: {"active": True}}
     unmark_cheated(sample_save_data)
     assert sample_save_data["cheatedSave"] is False
 
     full_heal_everything(sample_save_data)
+    assert MINDWIPE_COMP_KEY not in sample_save_data["bodyComponents"]
     assert sample_save_data["body"]["bloodOxygen"] == 100.0
     assert sample_save_data["body"]["bloodVolume"] == 100.0
     assert sample_save_data["body"]["hunger"] == 100.0

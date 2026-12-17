@@ -20,7 +20,6 @@ from core.item_meta import (
     PAINKILLERS_COMP_KEY,
     ANTIDEPRESSANTS_COMP_KEY,
     SLEEPING_PILLS_COMP_KEY,
-    MINDWIPE_COMP_KEY,
     AMMO_COMP_KEY,
     GUN_COMP_KEY,
     SPLINT_COMP_KEY,
@@ -113,8 +112,9 @@ def heal_player(data: dict) -> None:
         body_comps[ANTIDEPRESSANTS_COMP_KEY].update({"amount": 0.0, "currentAmount": 0.0})
     if SLEEPING_PILLS_COMP_KEY in body_comps:
         body_comps[SLEEPING_PILLS_COMP_KEY].update({"amount": 0.0})
-    if MINDWIPE_COMP_KEY in body_comps:
-        body_comps[MINDWIPE_COMP_KEY]["active"] = False
+    # MindwipeScript with active=False triggers WipeRoutine() on game load, so remove the component cleanly
+    for k in [k for k in body_comps if "MindwipeScript" in str(k)]:
+        body_comps.pop(k, None)
 
 
 def clear_toxins_and_rads(data: dict) -> None:

@@ -3,7 +3,7 @@ import os
 import sys
 
 # CAS:U Save editor constants
-VERSION = "4.2.0.0"
+VERSION = "4.2.0.1"
 
 INT32_MIN = -2147483648
 INT32_MAX = 2147483647
